@@ -1204,12 +1204,17 @@ async function getShare(token, rest, request, env) {
       const inline = query.get("v") === "1";
       const headers = {
         "Content-Type": guessMime(file, dl.headers.get("Content-Type")),
+        "Accept-Ranges": "bytes",
         "Cache-Control": "private, no-store",
       };
+      const cr = dl.headers.get("Content-Range");
+      if (cr) headers["Content-Range"] = cr;
+      const cl = dl.headers.get("Content-Length");
+      if (cl) headers["Content-Length"] = cl;
       if (!inline) {
         headers["Content-Disposition"] = `attachment; filename*=UTF-8''${encodeURIComponent(file)}`;
       }
-      return new Response(dl.body, { headers });
+      return new Response(dl.body, { status: dl.status, headers });
     }
     return renderFolderShare(env, settings, row, dir);
   }
@@ -1247,20 +1252,31 @@ async function proxyRaw(request, env) {
   const path = `${userDir(user)}/${rel}`;
   const inline = url.searchParams.get("inline") === "1";
 
+  const upstream = githubHeaders(settings.token);
+  const range = request.headers.get("Range");
+  if (range) upstream.Range = range;
+
   const res = await fetch(githubRawUrl(settings.owner, settings.name, settings.branch, path), {
-    headers: githubHeaders(settings.token),
+    headers: upstream,
   });
-  if (!res.ok) return json({ error: "fetch_failed", status: res.status }, 502);
+  if (!res.ok && res.status !== 206) {
+    return json({ error: "fetch_failed", status: res.status }, 502);
+  }
 
   const filename = path.split("/").pop() || "download";
   const headers = {
     "Content-Type": guessMime(filename, res.headers.get("Content-Type")),
+    "Accept-Ranges": "bytes",
     "Cache-Control": "private, no-store",
   };
+  const contentRange = res.headers.get("Content-Range");
+  if (contentRange) headers["Content-Range"] = contentRange;
+  const contentLength = res.headers.get("Content-Length");
+  if (contentLength) headers["Content-Length"] = contentLength;
   if (!inline) {
     headers["Content-Disposition"] = `attachment; filename*=UTF-8''${encodeURIComponent(filename)}`;
   }
-  return new Response(res.body, { headers });
+  return new Response(res.body, { status: res.status, headers });
 }
 
 /* ---------- 管理 ---------- */

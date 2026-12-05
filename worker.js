@@ -94,6 +94,15 @@ async function toBase64(file) {
   return btoa(binary);
 }
 
+async function ipHash(request) {
+  const ip = request.headers.get("CF-Connecting-IP") || "unknown";
+  const buf = await crypto.subtle.digest("SHA-256", new TextEncoder().encode(ip));
+  return [...new Uint8Array(buf)]
+    .slice(0, 8)
+    .map((b) => b.toString(16).padStart(2, "0"))
+    .join("");
+}
+
 function safeEqual(a, b) {
   if (a.length !== b.length) return false;
   let diff = 0;
@@ -121,7 +130,7 @@ async function currentUser(request, env) {
   const token = readCookie(request, SESSION_COOKIE);
   if (!token) return null;
   const row = await env.DB.prepare(
-    `SELECT u.id, u.username, u.role
+    `SELECT u.id, u.username, u.role, u.banned
        FROM sessions s
        JOIN users u ON u.id = s.user_id
       WHERE s.token = ?1 AND s.expires_at > ?2`
@@ -369,6 +378,8 @@ async function register(request, env) {
   const body = await request.json().catch(() => null);
   const username = String(body?.username || "").trim();
   const password = String(body?.password || "");
+  const fingerprint = String(body?.fingerprint || "").trim().slice(0, 64);
+  const clientIp = await ipHash(request);
 
   if (!/^[\w\u4e00-\u9fa5-]{2,20}$/u.test(username)) {
     return json({ error: "bad_username", message: "用户名 2-20 位，只能用中文、字母、数字、下划线、横线" }, 400);
@@ -385,15 +396,42 @@ async function register(request, env) {
   const exists = await env.DB.prepare(`SELECT id FROM users WHERE username = ?1`).bind(username).first();
   if (exists) return json({ error: "username_taken", message: "这个用户名已经被占了" }, 409);
 
+  if (fingerprint) {
+    const seen = await env.DB.prepare(
+      `SELECT user_id FROM signups WHERE ip_hash = ?1 AND fingerprint = ?2`
+    )
+      .bind(clientIp, fingerprint)
+      .first();
+    if (seen) {
+      return json(
+        {
+          error: "one_per_device",
+          message: "同一设备和网络只能注册一个账号，需要更多请到主页联系站长",
+        },
+        409
+      );
+    }
+  }
+
   const salt = randomHex(16);
   const hash = await hashPassword(password, salt);
   const res = await env.DB.prepare(
-    `INSERT INTO users (username, salt, hash, role, created_at) VALUES (?1, ?2, ?3, 'user', ?4)`
+    `INSERT INTO users (username, salt, hash, role, created_at, ip_hash, fingerprint)
+     VALUES (?1, ?2, ?3, 'user', ?4, ?5, ?6)`
   )
-    .bind(username, salt, hash, new Date().toISOString())
+    .bind(username, salt, hash, new Date().toISOString(), clientIp, fingerprint)
     .run();
 
   const id = res.meta.last_row_id;
+  try {
+    await env.DB.prepare(
+      `INSERT INTO signups (ip_hash, fingerprint, user_id, created_at) VALUES (?1, ?2, ?3, ?4)`
+    )
+      .bind(clientIp, fingerprint || "-", id, new Date().toISOString())
+      .run();
+  } catch {
+    /* 并发注册时忽略唯一冲突 */
+  }
   const token = await createSession(env, id);
   return json(
     { ok: true, user: { username, admin: false } },
@@ -437,6 +475,7 @@ async function logout(request, env) {
 async function me(request, env) {
   const user = await currentUser(request, env);
   if (!user) return json({ user: null });
+  if (Number(user.banned) === 1) return json({ user: null, banned: true });
   return json({ user: { username: user.username, admin: isAdmin(user), role: user.role } });
 }
 
@@ -1161,7 +1200,7 @@ async function adminUsers(request, env) {
   const user = await currentUser(request, env);
   if (!isAdmin(user)) return json({ error: "forbidden", message: "只有站长能看" }, 403);
   const { results } = await env.DB.prepare(
-    `SELECT id, username, role, created_at FROM users ORDER BY id ASC`
+    `SELECT id, username, role, created_at, banned FROM users ORDER BY id ASC`
   ).all();
   return json({ ok: true, users: results || [] });
 }
@@ -1284,6 +1323,57 @@ async function takeQuota(request, env) {
   return json({ ok: true, ...res });
 }
 
+async function adminBan(request, env) {
+  const user = await currentUser(request, env);
+  if (!isAdmin(user)) return json({ error: "forbidden" }, 403);
+
+  const body = await request.json().catch(() => null);
+  const id = Number(body?.id);
+  const action = body?.action === "unban" ? "unban" : "ban";
+  const target = body?.target === "ip" ? "ip" : "user";
+  if (!id) return json({ error: "bad_id" }, 400);
+  if (id === user.id) return json({ error: "self", message: "不能封自己" }, 400);
+
+  const row = await env.DB.prepare(`SELECT id, username, ip_hash FROM users WHERE id = ?1`)
+    .bind(id)
+    .first();
+  if (!row) return json({ error: "not_found" }, 404);
+
+  if (target === "user") {
+    await env.DB.prepare(`UPDATE users SET banned = ?1 WHERE id = ?2`)
+      .bind(action === "ban" ? 1 : 0, id)
+      .run();
+    if (action === "ban") {
+      await env.DB.prepare(`DELETE FROM sessions WHERE user_id = ?1`).bind(id).run();
+    }
+    return json({ ok: true, target, action, id });
+  }
+
+  if (!row.ip_hash) return json({ error: "no_ip", message: "这个账号没记录 IP" }, 400);
+  const key = "ip:" + row.ip_hash;
+  if (action === "ban") {
+    await env.DB.prepare(
+      `INSERT INTO bans (key, reason, created_at) VALUES (?1, ?2, ?3)
+       ON CONFLICT(key) DO NOTHING`
+    )
+      .bind(key, "封禁用户 " + row.username, new Date().toISOString())
+      .run();
+    await env.DB.prepare(`DELETE FROM sessions WHERE user_id = ?1`).bind(id).run();
+  } else {
+    await env.DB.prepare(`DELETE FROM bans WHERE key = ?1`).bind(key).run();
+  }
+  return json({ ok: true, target, action, id });
+}
+
+async function adminBans(request, env) {
+  const user = await currentUser(request, env);
+  if (!isAdmin(user)) return json({ error: "forbidden" }, 403);
+  const { results } = await env.DB.prepare(
+    `SELECT key, reason, created_at FROM bans ORDER BY created_at DESC LIMIT 200`
+  ).all();
+  return json({ ok: true, bans: results || [] });
+}
+
 async function adminQuota(request, env) {
   const user = await currentUser(request, env);
   if (!isAdmin(user)) return json({ error: "forbidden" }, 403);
@@ -1362,6 +1452,8 @@ const ROUTES = {
   "GET quota": myQuota,
   "POST quota": takeQuota,
   "GET admin/quota": adminQuota,
+  "POST admin/ban": adminBan,
+  "GET admin/bans": adminBans,
   "POST admin/quota": adminSetQuota,
   "GET asset": getAsset,
   "GET admin/users": adminUsers,
@@ -1409,6 +1501,17 @@ async function handleApi(request, env) {
       users,
       now: new Date().toISOString(),
     });
+  }
+
+  const clientIp = await ipHash(request);
+  if (env.DB) {
+    const ipBan = await env.DB.prepare(`SELECT 1 AS x FROM bans WHERE key = ?1`)
+      .bind("ip:" + clientIp)
+      .first();
+    if (ipBan) {
+      const who = await currentUser(request, env);
+      if (!isAdmin(who)) return json({ error: "banned", message: "该 IP 已被封禁" }, 403);
+    }
   }
 
   if (path.startsWith("share/")) {

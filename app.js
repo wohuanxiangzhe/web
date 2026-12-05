@@ -2259,6 +2259,8 @@
       afm.addEventListener("click", (e) => { if (e.target === afm) afm.hidden = true; });
     }
     $("#btnReloadQuota").addEventListener("click", () => loadQuota());
+    const reloadAct = $("#btnReloadActivity");
+    if (reloadAct) reloadAct.addEventListener("click", () => loadActivity());
     $("#btnQuotaDefault").addEventListener("click", async () => {
       const n = Number($("#quotaDefault").value);
       if (!Number.isFinite(n) || n < 0) return toast("填个 0 以上的数字");
@@ -2313,7 +2315,7 @@
       setUserChip(user.username);
       $("#loadingState").hidden = true;
       $("#adminBody").hidden = false;
-      await Promise.all([loadStats(), loadUsers(), loadQuota()]);
+      await Promise.all([loadStats(), loadUsers(), loadQuota(), loadActivity()]);
     } catch {
       denyAdmin();
     }
@@ -2429,6 +2431,49 @@
             '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8"><path d="M12 3v12"/><path d="m7 11 5 5 5-5"/><path d="M5 21h14"/></svg>';
           row.append(dl);
         }
+        list.append(row);
+      });
+    } catch (err) {
+      list.textContent = err.message || "读取失败";
+    }
+  }
+
+  async function loadActivity() {
+    const list = $("#activityList");
+    if (!list) return;
+    list.textContent = "加载中…";
+
+    try {
+      const data = await api("admin/activity");
+      const items = data.items || [];
+      $("#activitySub").textContent = items.length ? "共 " + items.length + " 条" : "还没有记录";
+      list.textContent = "";
+
+      if (!items.length) {
+        const empty = document.createElement("div");
+        empty.className = "state";
+        empty.style.padding = "24px 10px";
+        empty.textContent = "还没有上传记录";
+        list.append(empty);
+        return;
+      }
+
+      items.forEach((it) => {
+        const row = document.createElement("div");
+        row.className = "user-row";
+
+        const meta = document.createElement("div");
+        meta.className = "meta";
+        const nm = document.createElement("div");
+        nm.className = "u-name";
+        nm.textContent = (it.username || "已删除用户") + " 上传了 " + (it.name || "文件");
+        const sub = document.createElement("div");
+        sub.className = "u-sub";
+        sub.textContent =
+          humanSize(it.size || 0) + " · " + new Date(it.created_at).toLocaleString("zh-CN");
+        meta.append(nm, sub);
+
+        row.append(meta);
         list.append(row);
       });
     } catch (err) {

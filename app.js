@@ -50,6 +50,50 @@
     window.addEventListener("scroll", onScroll, { passive: true });
   }
 
+  function askInput(title, value = "", placeholder = "") {
+    return new Promise((resolve) => {
+      const modal = $("#inputModal");
+      $("#inputTitle").textContent = title;
+      const field = $("#inputField");
+      field.value = value;
+      field.placeholder = placeholder;
+      modal.hidden = false;
+      setTimeout(() => field.focus(), 50);
+
+      const finish = (val) => {
+        modal.hidden = true;
+        $("#inputOk").onclick = null;
+        $("#inputCancel").onclick = null;
+        field.onkeydown = null;
+        resolve(val);
+      };
+
+      $("#inputOk").onclick = () => finish(field.value);
+      $("#inputCancel").onclick = () => finish(null);
+      field.onkeydown = (e) => {
+        if (e.key === "Enter") finish(field.value);
+        if (e.key === "Escape") finish(null);
+      };
+    });
+  }
+
+  async function copyText(text) {
+    try {
+      await navigator.clipboard.writeText(text);
+      return true;
+    } catch {
+      const ta = document.createElement("textarea");
+      ta.value = text;
+      ta.style.cssText = "position:fixed;top:-1000px;opacity:0";
+      document.body.append(ta);
+      ta.select();
+      let ok = false;
+      try { ok = document.execCommand("copy"); } catch { ok = false; }
+      ta.remove();
+      return ok;
+    }
+  }
+
   function escapeHtml(s) {
     return String(s).replace(/[&<>"']/g, (c) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" }[c]));
   }
@@ -433,7 +477,7 @@
   }
 
   async function makeFolder() {
-    const name = window.prompt("文件夹名字");
+    const name = await askInput("新建文件夹", "", "文件夹名字");
     if (!name || !name.trim()) return;
     try {
       await api("mkdir", { method: "POST", body: { name: name.trim(), dir: pan.path } });
@@ -687,20 +731,18 @@
   async function doShare(days) {
     const item = shareItem;
     if (!item) return;
+    const code = ($("#shareCode").value || "").trim();
     const body =
       item.type === "dir"
-        ? { kind: "folder", dir: item.path, days }
-        : { name: item.name, kind: item.kind || "repo", asset_id: item.asset_id, size: item.size, days };
+        ? { kind: "folder", dir: item.path, days, code }
+        : { name: item.name, kind: item.kind || "repo", asset_id: item.asset_id, size: item.size, days, code };
 
     try {
       const data = await api("share", { method: "POST", body });
       const link = location.origin + data.url;
-      try {
-        await navigator.clipboard.writeText(link);
-        toast("链接已复制");
-      } catch {
-        window.prompt("分享链接：", link);
-      }
+      const text = data.code ? `链接：${link}\n提取码：${data.code}` : link;
+      const ok = await copyText(text);
+      toast(ok ? (data.code ? "链接和提取码已复制" : "链接已复制") : "复制失败");
       $("#shareModal").hidden = true;
     } catch (err) {
       toast(err.message || "生成失败");
@@ -770,12 +812,8 @@
         copy.textContent = "复制链接";
         copy.addEventListener("click", async () => {
           const link = location.origin + "/s/" + sh.token;
-          try {
-            await navigator.clipboard.writeText(link);
-            toast("链接已复制");
-          } catch {
-            window.prompt("分享链接：", link);
-          }
+          const ok = await copyText(link);
+          toast(ok ? "链接已复制" : "复制失败，长按选择链接");
         });
 
         const edit = document.createElement("button");
@@ -783,7 +821,7 @@
         edit.type = "button";
         edit.textContent = "改备注";
         edit.addEventListener("click", async () => {
-          const next = window.prompt("备注（最多 100 字）", sh.note || "");
+          const next = await askInput("备注（最多 100 字）", sh.note || "");
           if (next === null) return;
           try {
             await api("share/note", { method: "POST", body: { token: sh.token, note: next } });
@@ -832,6 +870,12 @@
     pv.addEventListener("click", (e) => { if (e.target === pv) closePreview(); });
 
     $("#shareCancel").addEventListener("click", () => { sh.hidden = true; });
+
+    const mm = $("#moveModal");
+    if (mm) {
+      $("#moveClose").addEventListener("click", () => { mm.hidden = true; });
+      mm.addEventListener("click", (e) => { if (e.target === mm) mm.hidden = true; });
+    }
 
     const sm = $("#sharesModal");
     $("#btnShares").addEventListener("click", openShares);
@@ -1020,8 +1064,8 @@
       return;
     }
 
-    const next = window.prompt(
-      quota ? `新的名字（本月还剩 ${quota.remaining} 次改名机会）` : "新的名字",
+    const next = await askInput(
+      quota ? `改名 · 本月还剩 ${quota.remaining} 次` : "改名",
       item.name
     );
     if (!next || !next.trim() || next.trim() === item.name) return;
@@ -1066,6 +1110,63 @@
     }
   }
 
+  let moveItemTarget = null;
+
+  async function openMove(item) {
+    moveItemTarget = item;
+    $("#moveName").textContent = item.name;
+    $("#moveModal").hidden = false;
+    const list = $("#moveList");
+    list.textContent = "加载中…";
+
+    try {
+      const data = await api("dirs");
+      list.textContent = "";
+
+      const root = document.createElement("div");
+      root.className = "move-item";
+      root.innerHTML = '<span class="mi-icon">⌂</span><span>根目录</span>';
+      root.addEventListener("click", () => doMove(""));
+      list.append(root);
+
+      (data.dirs || []).forEach((d) => {
+        if (item.type === "dir" && (d === item.path || d.startsWith(item.path + "/"))) return;
+        const el = document.createElement("div");
+        el.className = "move-item";
+        el.innerHTML = '<span class="mi-icon">▸</span><span></span>';
+        el.lastElementChild.textContent = d;
+        el.addEventListener("click", () => doMove(d));
+        list.append(el);
+      });
+
+      if (!data.dirs || !data.dirs.length) {
+        const empty = document.createElement("p");
+        empty.className = "modal-sub";
+        empty.style.marginTop = "10px";
+        empty.textContent = "还没有子文件夹，先新建一个。";
+        list.append(empty);
+      }
+    } catch (err) {
+      list.textContent = err.message || "读取失败";
+    }
+  }
+
+  async function doMove(toDir) {
+    const item = moveItemTarget;
+    if (!item) return;
+    try {
+      await api("move", {
+        method: "POST",
+        body: { path: item.path, type: item.type, kind: item.kind || "repo", toDir },
+      });
+      $("#moveModal").hidden = true;
+      toast("已移动");
+      loadFiles(pan.path);
+    } catch (err) {
+      toast(err.message || "移动失败");
+    }
+  }
+
   async function renameItem(item) {
     if (item.kind === "release") {
       if (!prefs.get().hideReleaseRenameWarn) {
@@ -1076,7 +1177,7 @@
       }
       return renameRelease(item);
     }
-    const next = window.prompt("新的名字", item.name);
+    const next = await askInput("改名", item.name);
     if (!next || !next.trim() || next.trim() === item.name) return;
     try {
       await api("rename", {
@@ -1240,7 +1341,18 @@
         removeFile(item);
       });
 
-      actions.append(sh, rn, rm);
+      const mv = document.createElement("button");
+      mv.className = "act";
+      mv.type = "button";
+      mv.title = "移动文件夹";
+      mv.innerHTML =
+        '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8"><path d="M3 7a2 2 0 0 1 2-2h4l2 2h8a2 2 0 0 1 2 2v8a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2Z"/><path d="m12 11 0 5M9.5 13.5 12 11l2.5 2.5"/></svg>';
+      mv.addEventListener("click", (e) => {
+        e.stopPropagation();
+        openMove(item);
+      });
+
+      actions.append(sh, rn, mv, rm);
       row.append(actions);
 
       row.addEventListener("click", () => {
@@ -1309,7 +1421,15 @@
       '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8"><path d="M4 20h4l10-10-4-4L4 16v4Z"/><path d="m14 6 4 4"/></svg>';
     rn.addEventListener("click", () => renameItem(item));
 
-    actions.append(dl, cp, sh, rn, del);
+    const mv = document.createElement("button");
+    mv.className = "act";
+    mv.type = "button";
+    mv.title = "移动到文件夹";
+    mv.innerHTML =
+      '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8"><path d="M3 7a2 2 0 0 1 2-2h4l2 2h8a2 2 0 0 1 2 2v8a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2Z"/><path d="m12 11 0 5M9.5 13.5 12 11l2.5 2.5"/></svg>';
+    mv.addEventListener("click", () => openMove(item));
+
+    actions.append(dl, cp, sh, rn, mv, del);
     row.append(actions);
     return row;
   }

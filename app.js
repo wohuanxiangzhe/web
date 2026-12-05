@@ -606,7 +606,8 @@
   const MAX_UPLOAD = 90 * 1024 * 1024;
   const IS_MOBILE = /Android|iPhone|iPad|iPod|Mobile/i.test(navigator.userAgent);
   const CHUNK_SIZE = IS_MOBILE ? 6 * 1024 * 1024 : 12 * 1024 * 1024;
-  const MAX_MULTIPART = IS_MOBILE ? 200 * 1024 * 1024 : 500 * 1024 * 1024;
+  // 分片上传上限：受 GitHub 仓库容量（建议 1GB）约束，不是技术上不能更大
+  const MAX_MULTIPART = IS_MOBILE ? 512 * 1024 * 1024 : 1024 * 1024 * 1024;
 
   async function compressImage(file, limit) {
     if (!file.type.startsWith("image/") || file.size <= 2 * 1024 * 1024) return file;
@@ -814,7 +815,9 @@
       }
 
       if (file.size > MAX_MULTIPART) {
-        throw new Error("超过 " + Math.round(MAX_MULTIPART / 1048576) + "MB，传不了");
+        throw new Error(
+          "超过 " + Math.round(MAX_MULTIPART / 1048576) + "MB 上限。仓库容量有限，超大文件建议先压缩或拆分"
+        );
       }
 
       let res;

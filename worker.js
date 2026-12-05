@@ -347,6 +347,28 @@ async function fetchReleaseAsset(env, settings, assetId) {
   );
 }
 
+/* ---------- 人机验证（Turnstile） ---------- */
+
+const turnstileOn = (env) => Boolean(env.TURNSTILE_SITE_KEY && env.TURNSTILE_SECRET_KEY);
+
+async function verifyTurnstile(env, token, ip) {
+  try {
+    const res = await fetch("https://challenges.cloudflare.com/turnstile/v0/siteverify", {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({
+        secret: env.TURNSTILE_SECRET_KEY,
+        response: token,
+        remoteip: ip || undefined,
+      }),
+    });
+    const data = await res.json();
+    return Boolean(data && data.success);
+  } catch {
+    return false;
+  }
+}
+
 /* ---------- 邮箱验证码 ---------- */
 
 const mailEnabled = (env) =>
@@ -463,6 +485,17 @@ async function register(request, env) {
   const clientIp = await ipHash(request);
   const email = String(body?.email || "").trim().toLowerCase();
   const mailCode = String(body?.code || "").trim();
+
+  if (turnstileOn(env)) {
+    const tsToken = String(body?.turnstile || "").trim();
+    if (!tsToken) {
+      return json({ error: "need_turnstile", message: "请先完成人机验证" }, 400);
+    }
+    const ok = await verifyTurnstile(env, tsToken, request.headers.get("CF-Connecting-IP"));
+    if (!ok) {
+      return json({ error: "bad_turnstile", message: "人机验证失败，刷新页面重试" }, 400);
+    }
+  }
 
   if (mailEnabled(env)) {
     if (!email || !mailCode) {
@@ -1999,6 +2032,8 @@ async function health(_request, env) {
     service: "huanxiang",
     db: Boolean(env.DB),
     mail: mailEnabled(env),
+    turnstile: turnstileOn(env),
+    turnstileKey: env.TURNSTILE_SITE_KEY || "",
     time: new Date().toISOString(),
   });
 }

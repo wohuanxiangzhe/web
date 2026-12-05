@@ -2298,6 +2298,24 @@
       afm.addEventListener("click", (e) => { if (e.target === afm) afm.hidden = true; });
     }
     $("#btnReloadQuota").addEventListener("click", () => loadQuota());
+    const bindBulk = (id, action) => {
+      const el = $("#" + id);
+      if (el) el.addEventListener("click", () => runBulk(action));
+    };
+    bindBulk("abResumeOn", "resumeOn");
+    bindBulk("abResumeOff", "resumeOff");
+    bindBulk("abBan", "ban");
+    bindBulk("abUnban", "unban");
+    bindBulk("abDelete", "delete");
+    const abClear = $("#abClear");
+    if (abClear) {
+      abClear.addEventListener("click", () => {
+        adminSelected.clear();
+        updateAdminBulk();
+        loadUsers();
+      });
+    }
+
     const resumeAll = $("#btnResumeAll");
     if (resumeAll) {
       resumeAll.addEventListener("click", async () => {
@@ -2547,6 +2565,16 @@
       const row = document.createElement("div");
       row.className = "user-row";
 
+      const cb = document.createElement("input");
+      cb.type = "checkbox";
+      cb.className = "sel";
+      cb.checked = adminSelected.has(u.id);
+      cb.addEventListener("change", () => {
+        if (cb.checked) adminSelected.add(u.id);
+        else adminSelected.delete(u.id);
+        updateAdminBulk();
+      });
+
       const meta = document.createElement("div");
       meta.className = "meta";
       const nm = document.createElement("div");
@@ -2580,8 +2608,52 @@
     });
   }
 
+  const adminSelected = new Set();
+
+  function updateAdminBulk() {
+    const bar = $("#adminBulkBar");
+    if (!bar) return;
+    bar.hidden = adminSelected.size === 0;
+    const c = $("#adminBulkCount");
+    if (c) c.textContent = "已选 " + adminSelected.size + " 项";
+  }
+
+  async function runBulk(action) {
+    const ids = [...adminSelected];
+    if (!ids.length) return;
+
+    try {
+      if (action === "resumeOn" || action === "resumeOff") {
+        await api("admin/resume", { method: "POST", body: { ids, enable: action === "resumeOn" } });
+        toast((action === "resumeOn" ? "已开通 " : "已关闭 ") + ids.length + " 个");
+      } else if (action === "ban" || action === "unban") {
+        if (action === "ban" && !window.confirm("封禁选中的 " + ids.length + " 个账号？")) return;
+        for (const id of ids) {
+          await api("admin/ban", { method: "POST", body: { id, action: action === "ban" ? "ban" : "unban", target: "user" } });
+        }
+        toast("已处理 " + ids.length + " 个");
+      } else if (action === "delete") {
+        if (!window.confirm("删除选中的 " + ids.length + " 个账号？不可恢复。")) return;
+        let ok = 0;
+        for (const id of ids) {
+          try {
+            await api("admin/delete", { method: "POST", body: { id } });
+            ok++;
+          } catch {}
+        }
+        toast("已删除 " + ok + " / " + ids.length);
+      }
+      adminSelected.clear();
+      updateAdminBulk();
+      loadUsers();
+    } catch (err) {
+      toast(err.message || "操作失败");
+    }
+  }
+
   async function loadUsers() {
     const data = await api("admin/users");
+    if (adminSelected.size) updateAdminBulk();
     const box = $("#userList");
     box.textContent = "";
     $("#userCount").textContent = (data.users || []).length + " 个账号";
@@ -2589,6 +2661,16 @@
     (data.users || []).forEach((u) => {
       const row = document.createElement("div");
       row.className = "user-row";
+
+      const cb = document.createElement("input");
+      cb.type = "checkbox";
+      cb.className = "sel";
+      cb.checked = adminSelected.has(u.id);
+      cb.addEventListener("change", () => {
+        if (cb.checked) adminSelected.add(u.id);
+        else adminSelected.delete(u.id);
+        updateAdminBulk();
+      });
 
       const meta = document.createElement("div");
       meta.className = "meta";
@@ -2711,7 +2793,7 @@
       });
 
       actions.append(pw, files, resume, ban, banIp, del);
-      row.append(meta, role, actions);
+      row.append(cb, meta, role, actions);
       box.append(row);
     });
   }

@@ -642,6 +642,12 @@ async function renameItem(request, env) {
   if (!settings.owner || !settings.token) return json({ error: "no_write" }, 400);
 
   const body = await request.json().catch(() => null);
+  if (body?.kind === "release") {
+    return json(
+      { error: "release_no_rename", message: "存在 Releases 里的文件不支持改名，只能删了重传" },
+      400
+    );
+  }
   const relRaw = safeRelPath(body?.path || "");
   const newName = safeName(body?.name || "");
   const type = body?.type === "dir" ? "dir" : "file";

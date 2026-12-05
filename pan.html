@@ -108,11 +108,14 @@
         <input id="q" type="search" placeholder="搜索当前目录" autocomplete="off">
       </label>
       <button class="btn btn-ghost btn-sm" id="btnView" type="button">网格</button>
-      <select class="sort-sel" id="sortSel" aria-label="排序">
-        <option value="name">名称</option>
-        <option value="size">大小</option>
-        <option value="new">倒序</option>
-      </select>
+      <div class="sort-wrap">
+        <button class="btn btn-ghost btn-sm" id="sortBtn" type="button">名称 <span class="caret">▾</span></button>
+        <div class="sort-menu" id="sortMenu" hidden>
+          <button type="button" data-v="name" class="on">名称</button>
+          <button type="button" data-v="size">大小</button>
+          <button type="button" data-v="new">倒序</button>
+        </div>
+      </div>
       <button class="btn btn-ghost btn-sm" id="btnRefresh" type="button">刷新</button>
     </div>
 

@@ -1562,6 +1562,12 @@
     });
 
     $("#btnReloadUsers").addEventListener("click", () => loadUsers());
+
+    const afm = $("#adminFilesModal");
+    if (afm) {
+      $("#afClose").addEventListener("click", () => { afm.hidden = true; });
+      afm.addEventListener("click", (e) => { if (e.target === afm) afm.hidden = true; });
+    }
     $("#btnReloadQuota").addEventListener("click", () => loadQuota());
     $("#btnQuotaDefault").addEventListener("click", async () => {
       const n = Number($("#quotaDefault").value);
@@ -1640,6 +1646,103 @@
       $("#repoOwner").value = data.repo.owner;
       $("#repoName").value = data.repo.name;
       $("#repoBranch").value = data.repo.branch || "main";
+    }
+  }
+
+  const af = { userId: null, username: "", path: "" };
+
+  async function openAdminFiles(u) {
+    af.userId = u.id;
+    af.username = u.username;
+    af.path = "";
+    $("#afTitle").textContent = u.username + " 的文件";
+    $("#adminFilesModal").hidden = false;
+    await loadAdminFiles("");
+  }
+
+  async function loadAdminFiles(path) {
+    af.path = path || "";
+    const list = $("#afList");
+    const crumbs = $("#afCrumbs");
+    list.textContent = "加载中…";
+    crumbs.textContent = "";
+
+    const home = document.createElement("button");
+    home.type = "button";
+    home.textContent = "根目录";
+    home.addEventListener("click", () => loadAdminFiles(""));
+    crumbs.append(home);
+
+    if (af.path) {
+      let acc = "";
+      af.path.split("/").forEach((part) => {
+        const sep = document.createElement("span");
+        sep.className = "sep";
+        sep.textContent = "/";
+        crumbs.append(sep);
+        acc = acc ? acc + "/" + part : part;
+        const target = acc;
+        const b = document.createElement("button");
+        b.type = "button";
+        b.textContent = part;
+        b.addEventListener("click", () => loadAdminFiles(target));
+        crumbs.append(b);
+      });
+    }
+
+    try {
+      const data = await api(
+        `admin/files?id=${af.userId}&path=${encodeURIComponent(af.path)}`
+      );
+      list.textContent = "";
+      const items = data.items || [];
+      $("#afSub").textContent = items.length ? `${items.length} 项` : "空目录";
+
+      if (!items.length) {
+        const empty = document.createElement("div");
+        empty.className = "state";
+        empty.style.padding = "30px 10px";
+        empty.textContent = "这个目录是空的";
+        list.append(empty);
+        return;
+      }
+
+      items.forEach((it) => {
+        const row = document.createElement("div");
+        row.className = "row" + (it.type === "dir" ? " dir" : "");
+
+        const badge = document.createElement("div");
+        badge.className = "badge";
+        badge.textContent = it.type === "dir" ? "DIR" : (it.name.split(".").pop() || "F").slice(0, 4).toUpperCase();
+
+        const meta = document.createElement("div");
+        meta.className = "meta";
+        const nm = document.createElement("div");
+        nm.className = "name";
+        nm.textContent = it.name;
+        const sub = document.createElement("div");
+        sub.className = "sub";
+        sub.textContent = it.type === "dir" ? "文件夹" : humanSize(it.size);
+        meta.append(nm, sub);
+        row.append(badge, meta);
+
+        if (it.type === "dir") {
+          row.addEventListener("click", () => loadAdminFiles(it.path));
+        } else {
+          const dl = document.createElement("a");
+          dl.className = "act";
+          dl.title = "下载";
+          dl.href = `/api/admin/raw?id=${af.userId}&path=${encodeURIComponent(it.path)}`;
+          dl.target = "_blank";
+          dl.rel = "noopener";
+          dl.innerHTML =
+            '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8"><path d="M12 3v12"/><path d="m7 11 5 5 5-5"/><path d="M5 21h14"/></svg>';
+          row.append(dl);
+        }
+        list.append(row);
+      });
+    } catch (err) {
+      list.textContent = err.message || "读取失败";
     }
   }
 
@@ -1780,7 +1883,13 @@
         }
       });
 
-      actions.append(pw, ban, banIp, del);
+      const files = document.createElement("button");
+      files.className = "btn btn-ghost btn-sm";
+      files.type = "button";
+      files.textContent = "看文件";
+      files.addEventListener("click", () => openAdminFiles(u));
+
+      actions.append(pw, files, ban, banIp, del);
       row.append(meta, role, actions);
       box.append(row);
     });

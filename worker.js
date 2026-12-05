@@ -1072,13 +1072,33 @@ async function createShare(request, env) {
   if (!name) return json({ error: "bad_name" }, 400);
 
   const kind =
-    body?.kind === "release" ? "release" : body?.kind === "folder" ? "folder" : "repo";
+    body?.kind === "multi"
+      ? "multi"
+      : body?.kind === "release"
+      ? "release"
+      : body?.kind === "folder"
+      ? "folder"
+      : "repo";
   let path = "";
   let size = 0;
   let assetId = null;
   let shareName = name;
 
-  if (kind === "folder") {
+  if (kind === "multi") {
+    const items = Array.isArray(body?.items) ? body.items.slice(0, 200) : [];
+    if (!items.length) return json({ error: "no_items", message: "没选文件" }, 400);
+    const base = userDir(user);
+    const clean = items.map((it) => ({
+      name: safeName(it?.name || "file"),
+      path: String(it?.path || "").slice(0, 300),
+      kind: it?.kind === "release" ? "release" : it?.kind === "multipart" ? "multipart" : "repo",
+      asset_id: it?.asset_id || null,
+      size: Number(it?.size) || 0,
+    }));
+    path = JSON.stringify(clean);
+    shareName = clean.length === 1 ? clean[0].name : clean.length + " 个文件";
+    size = clean.reduce((n, x) => n + (x.size || 0), 0);
+  } else if (kind === "folder") {
     const rel = safeRelPath(body?.dir || "");
     path = rel ? `${userDir(user)}/${rel}` : userDir(user);
     shareName = rel.split("/").pop() || "我的文件";
@@ -1291,9 +1311,126 @@ button{width:100%;margin-top:12px;padding:12px;border:0;border-radius:12px;backg
 </div></body></html>`;
 }
 
+function multiSharePage(row, items) {
+  const title = escapeHtml(row.name || "分享");
+  const expireText = row.expires_at ? new Date(row.expires_at).toLocaleDateString("zh-CN") : "永久";
+
+  const rows = items
+    .map((it, i) => {
+      const badge = (it.name.split(".").pop() || "FILE").slice(0, 4).toUpperCase();
+      return `<a class="item" href="?f=${i}&dl=1">
+        <span class="badge">${escapeHtml(badge)}</span>
+        <span class="info"><b>${escapeHtml(it.name)}</b><i>${humanSize(it.size || 0)}</i></span>
+        <span class="act">下载</span>
+      </a>`;
+    })
+    .join("");
+
+  return `<!doctype html>
+<html lang="zh-CN"><head><meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover">
+<title>${title} · 幻想分享</title>
+<style>
+*{box-sizing:border-box}
+body{margin:0;background:#fbfbfd;color:#12121a;font-family:-apple-system,BlinkMacSystemFont,"PingFang SC","Noto Sans SC","Microsoft YaHei",sans-serif;line-height:1.6}
+body::before{content:"";position:fixed;inset:-30% -20% auto -20%;height:80vh;pointer-events:none;background:radial-gradient(40vw 40vw at 20% 0%,rgba(99,102,241,.12),transparent 62%),radial-gradient(34vw 34vw at 85% 8%,rgba(6,182,212,.1),transparent 62%)}
+.wrap{position:relative;max-width:720px;margin:0 auto;padding:28px 16px 60px}
+.brand{display:inline-flex;align-items:center;gap:8px;font-weight:800;font-size:.92rem;letter-spacing:.04em;color:#4f46e5}
+.mark{width:26px;height:26px;border-radius:8px;background:linear-gradient(120deg,#6366f1,#06b6d4);color:#fff;display:grid;place-items:center;font-size:.76rem}
+h1{font-size:1.4rem;margin:18px 0 6px;letter-spacing:-.02em}
+.sub{margin:0 0 18px;color:#8a8a9e;font-size:.84rem}
+.list{background:#fff;border:1px solid #e8e8f0;border-radius:16px;overflow:hidden;box-shadow:0 4px 12px -2px rgba(16,16,40,.06)}
+.item{display:flex;align-items:center;gap:12px;padding:13px 16px;border-bottom:1px solid #e8e8f0;text-decoration:none;color:inherit}
+.item:last-child{border-bottom:0}
+.item:hover{background:#fafaff}
+.badge{flex:none;width:38px;height:38px;border-radius:10px;background:linear-gradient(135deg,#6366f1,#06b6d4);color:#fff;display:grid;place-items:center;font-size:.56rem;font-weight:800}
+.info{flex:1;min-width:0;display:flex;flex-direction:column}
+.info b{font-size:.92rem;font-weight:500;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+.info i{font-size:.74rem;color:#8a8a9e;font-style:normal}
+.act{flex:none;font-size:.82rem;color:#4f46e5;font-weight:600}
+.foot{margin-top:22px;text-align:center;color:#b4b4c4;font-size:.74rem}
+</style></head>
+<body><div class="wrap">
+  <div class="brand"><span class="mark">幻</span>幻想 · 分享</div>
+  <h1>${title}</h1>
+  <p class="sub">共 ${items.length} 个文件 · 有效期至 ${expireText}</p>
+  <div class="list">${rows}</div>
+  <div class="foot">由幻想分享 · 点条目下载</div>
+</div></body></html>`;
+}
+
+async function fileSharePage(env, settings, row) {
+  const name = row.name || "文件";
+  const isImg = /\.(png|jpe?g|gif|webp|svg|bmp|avif)$/i.test(name);
+  const isVid = /\.(mp4|webm|mov|m4v)$/i.test(name);
+  const isTxt = /\.(txt|md|json|js|css|html|htm|xml|csv|log|yml|yaml|ini|conf|sh|py|ts)$/i.test(name);
+
+  let preview = "";
+  if (isImg) {
+    preview = `<img class="pv" src="?raw=1" alt="">`;
+  } else if (isVid) {
+    preview = `<video class="pv" src="?raw=1" controls playsinline></video>`;
+  } else if (isTxt && row.kind !== "release" && row.kind !== "multipart") {
+    try {
+      const res = await fetch(githubContentsUrl(settings.owner, settings.name, settings.branch, row.path), {
+        headers: githubHeaders(settings.token),
+      });
+      if (res.ok) {
+        const meta = await res.json();
+        if ((meta.size || 0) < 200 * 1024) {
+          const raw = atob(String(meta.content || "").replace(/\n/g, ""));
+          const text = new TextDecoder("utf-8").decode(Uint8Array.from(raw, (c) => c.charCodeAt(0)));
+          preview = `<pre class="pv">${escapeHtml(text)}</pre>`;
+        }
+      }
+    } catch {
+      /* 读不出就只给下载 */
+    }
+  }
+
+  const sizeText = row.size ? humanSize(row.size) : "";
+  const expireText = row.expires_at ? new Date(row.expires_at).toLocaleDateString("zh-CN") : "永久";
+
+  return `<!doctype html>
+<html lang="zh-CN"><head><meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover">
+<title>${escapeHtml(name)} · 幻想分享</title>
+<style>
+*{box-sizing:border-box}
+body{margin:0;background:#fbfbfd;color:#12121a;font-family:-apple-system,BlinkMacSystemFont,"PingFang SC","Noto Sans SC","Microsoft YaHei",sans-serif;line-height:1.6}
+body::before{content:"";position:fixed;inset:-30% -20% auto -20%;height:80vh;pointer-events:none;background:radial-gradient(40vw 40vw at 20% 0%,rgba(99,102,241,.12),transparent 62%),radial-gradient(34vw 34vw at 85% 8%,rgba(6,182,212,.1),transparent 62%)}
+.wrap{position:relative;max-width:760px;margin:0 auto;padding:28px 16px 60px}
+.brand{display:inline-flex;align-items:center;gap:8px;font-weight:800;font-size:.92rem;letter-spacing:.04em;color:#4f46e5}
+.mark{width:26px;height:26px;border-radius:8px;background:linear-gradient(120deg,#6366f1,#06b6d4);color:#fff;display:grid;place-items:center;font-size:.76rem}
+h1{font-size:1.35rem;margin:18px 0 6px;letter-spacing:-.02em;word-break:break-all}
+.sub{margin:0 0 18px;color:#8a8a9e;font-size:.84rem}
+.card{background:#fff;border:1px solid #e8e8f0;border-radius:16px;overflow:hidden;box-shadow:0 4px 12px -2px rgba(16,16,40,.06)}
+.pv{display:block;width:100%;max-height:70vh;object-fit:contain;background:#f7f7fb;margin:0}
+pre.pv{padding:16px;font-size:.82rem;line-height:1.7;white-space:pre-wrap;word-break:break-word;max-height:70vh;overflow:auto;text-align:left}
+.actions{padding:16px;display:flex;gap:10px}
+.btn{flex:1;display:flex;align-items:center;justify-content:center;gap:8px;padding:13px;border-radius:12px;text-decoration:none;font-size:.92rem;font-weight:600}
+.btn-main{background:#4f46e5;color:#fff}
+.btn-ghost{background:#f3f3f9;color:#4b4b5c}
+.foot{margin-top:20px;text-align:center;color:#b4b4c4;font-size:.74rem}
+</style></head>
+<body><div class="wrap">
+  <div class="brand"><span class="mark">幻</span>幻想 · 分享</div>
+  <h1>${escapeHtml(name)}</h1>
+  <p class="sub">${sizeText ? sizeText + " · " : ""}有效期至 ${expireText}</p>
+  <div class="card">
+    ${preview}
+    <div class="actions">
+      <a class="btn btn-main" href="?dl=1">下载文件</a>
+      ${preview && isTxt ? '<a class="btn btn-ghost" href="?raw=1" target="_blank">在新页打开</a>' : ""}
+    </div>
+  </div>
+  <div class="foot">由幻想分享</div>
+</div></body></html>`;
+}
+
 async function getShare(token, rest, request, env) {
   const row = await env.DB.prepare(
-    `SELECT token, path, name, expires_at, kind, asset_id FROM shares WHERE token = ?1`
+    `SELECT token, user_id, path, name, size, expires_at, kind, asset_id, code FROM shares WHERE token = ?1`
   )
     .bind(token)
     .first();
@@ -1329,6 +1466,40 @@ async function getShare(token, rest, request, env) {
   const fileRaw = query.get("f") || "";
   const file = fileRaw ? safeName(fileRaw) : "";
 
+  if (row.kind === "multi") {
+    let items = [];
+    try {
+      items = JSON.parse(row.path || "[]");
+    } catch {
+      items = [];
+    }
+    const idx = query.get("f");
+    if (idx !== null && (query.get("dl") === "1" || query.get("raw") === "1")) {
+      const it = items[Number(idx)];
+      if (!it) return json({ error: "not_found" }, 404);
+      const full = `${userDir({ id: row.user_id })}/${it.path}`;
+      let res;
+      if (it.kind === "release" && it.asset_id) {
+        res = await fetchReleaseAsset(env, settings, it.asset_id);
+      } else {
+        res = await fetch(githubRawUrl(settings.owner, settings.name, settings.branch, full), {
+          headers: githubHeaders(settings.token),
+        });
+      }
+      if (!res.ok) return json({ error: "fetch_failed" }, 502);
+      return new Response(res.body, {
+        headers: {
+          "Content-Type": guessMime(it.name, res.headers.get("Content-Type")),
+          "Content-Disposition": `attachment; filename*=UTF-8''${encodeURIComponent(it.name)}`,
+          "Cache-Control": "private, no-store",
+        },
+      });
+    }
+    return new Response(multiSharePage(row, items), {
+      headers: { "Content-Type": "text/html; charset=utf-8", "Cache-Control": "no-store" },
+    });
+  }
+
   if (row.kind === "folder") {
     if (file) {
       const target = `${row.path}${dir ? "/" + dir : ""}/${file}`;
@@ -1352,6 +1523,15 @@ async function getShare(token, rest, request, env) {
     return renderFolderShare(env, settings, row, dir);
   }
 
+  const wantRaw = query.get("raw") === "1";
+  const wantDl = query.get("dl") === "1";
+
+  if (!wantRaw && !wantDl) {
+    return new Response(await fileSharePage(env, settings, row), {
+      headers: { "Content-Type": "text/html; charset=utf-8", "Cache-Control": "no-store" },
+    });
+  }
+
   let res;
   if (row.kind === "release") {
     res = await fetchReleaseAsset(env, settings, row.asset_id);
@@ -1362,13 +1542,17 @@ async function getShare(token, rest, request, env) {
   }
   if (!res.ok) return json({ error: "fetch_failed", status: res.status }, 502);
 
-  return new Response(res.body, {
-    headers: {
-      "Content-Type": res.headers.get("Content-Type") || "application/octet-stream",
-      "Content-Disposition": `attachment; filename*=UTF-8''${encodeURIComponent(row.name)}`,
-      "Cache-Control": "private, no-store",
-    },
-  });
+  const headers = {
+    "Content-Type": guessMime(row.name, res.headers.get("Content-Type")),
+    "Accept-Ranges": "bytes",
+    "Cache-Control": "private, no-store",
+  };
+  const cr = res.headers.get("Content-Range");
+  if (cr) headers["Content-Range"] = cr;
+  if (wantDl) {
+    headers["Content-Disposition"] = `attachment; filename*=UTF-8''${encodeURIComponent(row.name)}`;
+  }
+  return new Response(res.body, { status: res.status, headers });
 }
 
 async function proxyRaw(request, env) {
@@ -1590,6 +1774,78 @@ async function adminBans(request, env) {
   return json({ ok: true, bans: results || [] });
 }
 
+async function adminFiles(request, env) {
+  const admin = await currentUser(request, env);
+  if (!isAdmin(admin)) return json({ error: "forbidden" }, 403);
+
+  const settings = await getSettings(env);
+  if (!settings.owner) return json({ error: "no_repo" }, 400);
+
+  const url = new URL(request.url);
+  const userId = Number(url.searchParams.get("id"));
+  const path = safeRelPath(url.searchParams.get("path") || "");
+  if (!userId) return json({ error: "bad_id" }, 400);
+
+  const base = `u_${userId}`;
+  const target = path ? `${base}/${path}` : base;
+
+  const res = await fetch(githubContentsUrl(settings.owner, settings.name, settings.branch, target), {
+    headers: githubHeaders(settings.token),
+  });
+
+  if (res.status === 404) return json({ ok: true, items: [] });
+  if (!res.ok) return json({ error: "github_error", status: res.status }, 502);
+
+  const data = await res.json();
+  const items = (Array.isArray(data) ? data : [data])
+    .filter((it) => it && (it.type === "file" || it.type === "dir") && it.name !== ".gitkeep")
+    .map((it) => ({
+      name: it.name,
+      path: it.path.slice(base.length + 1),
+      fullPath: it.path,
+      type: it.type,
+      size: it.size || 0,
+      kind: "repo",
+    }));
+
+  return json({ ok: true, items });
+}
+
+async function adminRaw(request, env) {
+  const admin = await currentUser(request, env);
+  if (!isAdmin(admin)) return json({ error: "forbidden" }, 403);
+
+  const settings = await getSettings(env);
+  if (!settings.owner) return json({ error: "no_repo" }, 400);
+
+  const url = new URL(request.url);
+  const userId = Number(url.searchParams.get("id"));
+  const path = safeRelPath(url.searchParams.get("path") || "");
+  if (!userId || !path) return json({ error: "bad_request" }, 400);
+
+  const full = `u_${userId}/${path}`;
+  const upstream = githubHeaders(settings.token);
+  const range = request.headers.get("Range");
+  if (range) upstream.Range = range;
+
+  const res = await fetch(githubRawUrl(settings.owner, settings.name, settings.branch, full), {
+    headers: upstream,
+  });
+  if (!res.ok && res.status !== 206) return json({ error: "fetch_failed" }, 502);
+
+  const filename = path.split("/").pop() || "download";
+  const headers = {
+    "Content-Type": guessMime(filename, res.headers.get("Content-Type")),
+    "Accept-Ranges": "bytes",
+    "Cache-Control": "private, no-store",
+  };
+  const cr = res.headers.get("Content-Range");
+  if (cr) headers["Content-Range"] = cr;
+  headers["Content-Disposition"] = `attachment; filename*=UTF-8''${encodeURIComponent(filename)}`;
+
+  return new Response(res.body, { status: res.status, headers });
+}
+
 async function adminQuota(request, env) {
   const user = await currentUser(request, env);
   if (!isAdmin(user)) return json({ error: "forbidden" }, 403);
@@ -1673,6 +1929,8 @@ const ROUTES = {
   "GET quota": myQuota,
   "POST quota": takeQuota,
   "GET admin/quota": adminQuota,
+  "GET admin/files": adminFiles,
+  "GET admin/raw": adminRaw,
   "POST admin/ban": adminBan,
   "GET admin/bans": adminBans,
   "POST admin/quota": adminSetQuota,

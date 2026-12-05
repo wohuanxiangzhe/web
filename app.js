@@ -779,6 +779,8 @@
     }
     const box = $("#pvBody");
     box.textContent = "";
+    // 先弹出来，再慢慢加载，别让用户觉得点了没反应
+    $("#previewModal").hidden = false;
 
     if (IMG_RE.test(item.name)) {
       const img = document.createElement("img");
@@ -855,10 +857,9 @@
         box.textContent = err.message || "读不出来";
       }
     } else {
+      $("#previewModal").hidden = true;
       toast("这个类型预览不了，直接下载吧");
-      return;
     }
-    $("#previewModal").hidden = false;
   }
 
   let shareItem = null;

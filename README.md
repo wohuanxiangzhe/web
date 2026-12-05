@@ -55,8 +55,11 @@ CREATE TABLE IF NOT EXISTS users (
   username   TEXT    NOT NULL UNIQUE,
   salt       TEXT    NOT NULL,
   hash       TEXT    NOT NULL,
-  role       TEXT    NOT NULL DEFAULT 'user',
-  created_at TEXT    NOT NULL
+  role        TEXT    NOT NULL DEFAULT 'user',
+  created_at  TEXT    NOT NULL,
+  banned      INTEGER NOT NULL DEFAULT 0,
+  ip_hash     TEXT,
+  fingerprint TEXT
 );
 
 CREATE TABLE IF NOT EXISTS sessions (
@@ -72,6 +75,20 @@ CREATE INDEX IF NOT EXISTS idx_sessions_exp  ON sessions (expires_at);
 CREATE TABLE IF NOT EXISTS settings (
   key   TEXT PRIMARY KEY,
   value TEXT NOT NULL
+);
+
+CREATE TABLE IF NOT EXISTS bans (
+  key        TEXT PRIMARY KEY,
+  reason     TEXT,
+  created_at TEXT NOT NULL
+);
+
+CREATE TABLE IF NOT EXISTS signups (
+  ip_hash     TEXT NOT NULL,
+  fingerprint TEXT NOT NULL,
+  user_id     INTEGER,
+  created_at  TEXT NOT NULL,
+  PRIMARY KEY (ip_hash, fingerprint)
 );
 
 CREATE TABLE IF NOT EXISTS quotas (

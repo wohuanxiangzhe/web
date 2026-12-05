@@ -500,7 +500,15 @@
       btn.disabled = true;
       btn.textContent = "验证中…";
       try {
-        const data = await api("site", { method: "POST", body: { owner, name, branch, token } });
+        const data = await api("site", {
+          method: "POST",
+          body: {
+            owner, name, branch, token,
+            owner2: $("#repo2Owner") ? $("#repo2Owner").value.trim() : "",
+            name2: $("#repo2Name") ? $("#repo2Name").value.trim() : "",
+            token2: $("#repo2Token") ? $("#repo2Token").value.trim() : "",
+          },
+        });
         pan.repo = data.repo;
         pan.path = "";
         showPan();
@@ -904,7 +912,11 @@
   }
 
   function proxyUrl(item, inline) {
-    return "/api/raw?path=" + encodeURIComponent(item.path) + (inline ? "&inline=1" : "");
+    return (
+      "/api/raw?path=" + encodeURIComponent(item.path) +
+      (inline ? "&inline=1" : "") +
+      (item.repo === "backup" ? "&repo=backup" : "")
+    );
   }
 
   function inlineUrl(item) {
@@ -1744,7 +1756,13 @@
       } else {
         await api("delete", {
           method: "POST",
-          body: { name: item.name, kind: item.kind || "repo", asset_id: item.asset_id, parts: item.parts },
+          body: {
+          name: item.name,
+          kind: item.kind || "repo",
+          asset_id: item.asset_id,
+          parts: item.parts,
+          repo: item.repo || "main",
+        },
         });
       }
       toast("已删除");
@@ -1934,7 +1952,12 @@
     }
     const full = item.fullPath || item.path;
     const big = (item.size || 0) > 5 * 1024 * 1024;
-    if (repo.private || big) return "/api/raw?path=" + encodeURIComponent(item.path);
+    if (repo.private || big) {
+      return (
+        "/api/raw?path=" + encodeURIComponent(item.path) +
+        (item.repo === "backup" ? "&repo=backup" : "")
+      );
+    }
     return cdnUrl(item);
   }
 
@@ -2370,7 +2393,15 @@
       btn.disabled = true;
       btn.textContent = "验证中…";
       try {
-        const data = await api("site", { method: "POST", body: { owner, name, branch, token } });
+        const data = await api("site", {
+          method: "POST",
+          body: {
+            owner, name, branch, token,
+            owner2: $("#repo2Owner") ? $("#repo2Owner").value.trim() : "",
+            name2: $("#repo2Name") ? $("#repo2Name").value.trim() : "",
+            token2: $("#repo2Token") ? $("#repo2Token").value.trim() : "",
+          },
+        });
         $("#statRepo").textContent = data.repo.owner + " / " + data.repo.name;
         toast("资源库已保存");
       } catch (err) {
@@ -2415,6 +2446,10 @@
       $("#repoOwner").value = data.repo.owner;
       $("#repoName").value = data.repo.name;
       $("#repoBranch").value = data.repo.branch || "main";
+    }
+    if (data.repo2 && $("#repo2Owner")) {
+      $("#repo2Owner").value = data.repo2.owner || "";
+      $("#repo2Name").value = data.repo2.name || "";
     }
   }
 

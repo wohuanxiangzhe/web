@@ -754,22 +754,113 @@
     }
   }
 
+  const ZIP_RE = /\.zip$/i;
+  const SEVEN_RE = /\.7z$/i;
   const IMG_RE = /\.(png|jpe?g|gif|webp|svg|bmp|avif)$/i;
   const VID_RE = /\.(mp4|webm|mov|m4v)$/i;
   const TXT_RE = /\.(txt|md|json|js|css|html|htm|xml|csv|log|yml|yaml|ini|conf|sh|py|ts)$/i;
 
-  function inlineUrl(item) {
+  function cdnUrl(item) {
     const repo = pan.repo;
-    const isMedia = /\.(mp4|webm|mov|m4v|mp3|wav|m4a|ogg)$/i.test(item.name);
-    if (repo.private || isMedia) {
-      return "/api/raw?path=" + encodeURIComponent(item.path) + "&inline=1";
-    }
     const full = item.fullPath || item.path;
     return (
       "https://cdn.jsdelivr.net/gh/" +
       repo.owner + "/" + repo.name + "@" + encodeURIComponent(repo.branch || "main") +
       "/" + full.split("/").map(encodeURIComponent).join("/")
     );
+  }
+
+  function proxyUrl(item, inline) {
+    return "/api/raw?path=" + encodeURIComponent(item.path) + (inline ? "&inline=1" : "");
+  }
+
+  function inlineUrl(item) {
+    const repo = pan.repo;
+    if (repo.private) return proxyUrl(item, true);
+    const full = item.fullPath || item.path;
+    return (
+      "https://cdn.jsdelivr.net/gh/" +
+      repo.owner + "/" + repo.name + "@" + encodeURIComponent(repo.branch || "main") +
+      "/" + full.split("/").map(encodeURIComponent).join("/")
+    );
+  }
+
+  async function loadJSZip() {
+    if (window.JSZip) return window.JSZip;
+    await new Promise((resolve, reject) => {
+      const sc = document.createElement("script");
+      sc.src = "https://cdn.jsdelivr.net/npm/jszip@3.10.1/dist/jszip.min.js";
+      sc.onload = resolve;
+      sc.onerror = reject;
+      document.head.append(sc);
+    });
+    return window.JSZip;
+  }
+
+  async function openZip(item, box) {
+    box.textContent = "正在读取压缩包…";
+    try {
+      const JSZip = await loadJSZip();
+      let res = await fetch(inlineUrl(item)).catch(() => null);
+      if (!res || !res.ok) res = await fetch(proxyUrl(item, true));
+      if (!res.ok) throw new Error("HTTP " + res.status);
+
+      const buf = await res.arrayBuffer();
+      const zip = await JSZip.loadAsync(buf);
+
+      const files = [];
+      zip.forEach((path, entry) => {
+        if (!entry.dir) files.push({ path, entry });
+      });
+
+      box.textContent = "";
+      if (!files.length) {
+        box.textContent = "压缩包是空的";
+        return;
+      }
+
+      const list = document.createElement("div");
+      list.className = "zip-list";
+
+      const head = document.createElement("p");
+      head.className = "zip-head";
+      head.textContent = "共 " + files.length + " 个文件 · 点右边下载单个";
+      list.append(head);
+
+      files.slice(0, 500).forEach((f) => {
+        const row = document.createElement("div");
+        row.className = "zip-row";
+
+        const nm = document.createElement("span");
+        nm.className = "zip-name";
+        nm.textContent = f.path;
+
+        const btn = document.createElement("button");
+        btn.className = "btn btn-ghost btn-sm";
+        btn.type = "button";
+        btn.textContent = "下载";
+        btn.addEventListener("click", async () => {
+          try {
+            const blob = await f.entry.async("blob");
+            const url = URL.createObjectURL(blob);
+            const a = document.createElement("a");
+            a.href = url;
+            a.download = f.path.split("/").pop() || "file";
+            a.click();
+            setTimeout(() => URL.revokeObjectURL(url), 30000);
+          } catch {
+            toast("提取失败");
+          }
+        });
+
+        row.append(nm, btn);
+        list.append(row);
+      });
+
+      box.append(list);
+    } catch (err) {
+      box.textContent = "读取失败：" + (err.message || "压缩包可能损坏或加密");
+    }
   }
 
   async function openPreview(item) {
@@ -851,7 +942,10 @@
       };
 
       try {
-        const res = await fetch(inlineUrl(item));
+        let res = await fetch(inlineUrl(item)).catch(() => null);
+        if (!res || !res.ok) {
+          res = await fetch(proxyUrl(item, true));
+        }
         if (!res.ok) throw new Error("HTTP " + res.status);
 
         const total = Number(res.headers.get("content-length")) || 0;
@@ -904,11 +998,23 @@
       playBtn.addEventListener("click", toggle);
       v.addEventListener("click", toggle);
 
-      track.addEventListener("click", (e) => {
+      let dragging = false;
+      const seekTo = (clientX) => {
         const r = track.getBoundingClientRect();
-        const ratio = Math.min(1, Math.max(0, (e.clientX - r.left) / r.width));
+        const ratio = Math.min(1, Math.max(0, (clientX - r.left) / r.width));
         if (v.duration) v.currentTime = ratio * v.duration;
+      };
+      track.addEventListener("pointerdown", (e) => {
+        dragging = true;
+        try { track.setPointerCapture(e.pointerId); } catch {}
+        seekTo(e.clientX);
+        e.preventDefault();
       });
+      track.addEventListener("pointermove", (e) => {
+        if (dragging) seekTo(e.clientX);
+      });
+      track.addEventListener("pointerup", () => { dragging = false; });
+      track.addEventListener("pointercancel", () => { dragging = false; });
 
       fullBtn.addEventListener("click", () => {
         if (document.fullscreenElement) document.exitFullscreen();
@@ -926,6 +1032,10 @@
       };
       player.addEventListener("mousemove", showCtrl);
       player.addEventListener("touchstart", showCtrl, { passive: true });
+    } else if (ZIP_RE.test(item.name)) {
+      await openZip(item, box);
+    } else if (SEVEN_RE.test(item.name)) {
+      box.textContent = "7z 暂不支持在线查看，点下载后用解压软件打开。";
     } else if (TXT_RE.test(item.name)) {
       box.textContent = "加载中…";
       try {

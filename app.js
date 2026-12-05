@@ -350,6 +350,9 @@
   }
 
   const MAX_UPLOAD = 90 * 1024 * 1024;
+  const IS_MOBILE = /Android|iPhone|iPad|iPod|Mobile/i.test(navigator.userAgent);
+  const CHUNK_SIZE = IS_MOBILE ? 6 * 1024 * 1024 : 12 * 1024 * 1024;
+  const MAX_MULTIPART = IS_MOBILE ? 200 * 1024 * 1024 : 500 * 1024 * 1024;
 
   async function compressImage(file, limit) {
     if (!file.type.startsWith("image/") || file.size <= 2 * 1024 * 1024) return file;
@@ -418,6 +421,78 @@
   }
 
 
+  function uploadChunked(file, dir, onProgress) {
+    const total = Math.ceil(file.size / CHUNK_SIZE);
+    return new Promise(async (resolve, reject) => {
+      try {
+        for (let i = 1; i <= total; i++) {
+          const start = (i - 1) * CHUNK_SIZE;
+          const end = Math.min(start + CHUNK_SIZE, file.size);
+          const blob = file.slice(start, end);
+
+          await new Promise((res2, rej2) => {
+            const xhr = new XMLHttpRequest();
+            xhr.open("POST", "/api/part");
+            xhr.upload.onprogress = (e) => {
+              if (e.lengthComputable) {
+                onProgress(((i - 1) + e.loaded / e.total) / total, i, total);
+              }
+            };
+            xhr.onload = () => {
+              let d = {};
+              try { d = JSON.parse(xhr.responseText); } catch { d = {}; }
+              if (xhr.status >= 200 && xhr.status < 300) res2(d);
+              else rej2(new Error(d.message || `第 ${i} 片失败`));
+            };
+            xhr.onerror = () => rej2(new Error("网络中断"));
+            const fd = new FormData();
+            fd.append("file", blob, "part");
+            fd.append("name", file.name);
+            fd.append("part", String(i));
+            fd.append("total", String(total));
+            fd.append("size", String(file.size));
+            fd.append("mime", file.type || "application/octet-stream");
+            fd.append("dir", dir || "");
+            xhr.send(fd);
+          });
+        }
+        resolve({ name: file.name, size: file.size, kind: "multipart" });
+      } catch (err) {
+        reject(err);
+      }
+    });
+  }
+
+  async function downloadMultipart(item) {
+    const box = $("#uploadProgress");
+    box.hidden = false;
+    $("#upName").textContent = `正在下载 ${item.name}`;
+    $("#upBar").style.width = "0%";
+
+    try {
+      const parts = [];
+      for (let i = 1; i <= item.parts; i++) {
+        const p = `${item.path}.hxp${String(i).padStart(3, "0")}`;
+        const res = await fetch("/api/raw?path=" + encodeURIComponent(p) + "&inline=1");
+        if (!res.ok) throw new Error(`第 ${i} 片下载失败`);
+        parts.push(await res.blob());
+        $("#upBar").style.width = Math.round((i / item.parts) * 100) + "%";
+      }
+      const blob = new Blob(parts, { type: item.mime || "application/octet-stream" });
+      const url = URL.createObjectURL(blob);
+      const a = document.createElement("a");
+      a.href = url;
+      a.download = item.name;
+      a.click();
+      setTimeout(() => URL.revokeObjectURL(url), 60000);
+      toast("下载完成");
+    } catch (err) {
+      toast(err.message || "下载失败");
+    } finally {
+      setTimeout(() => { box.hidden = true; }, 500);
+    }
+  }
+
   async function uploadFiles(files) {
     const alertBox = $("#uploadAlert");
     alertBox.className = "alert";
@@ -429,8 +504,8 @@
         file = await compressImage(file, 8 * 1024 * 1024);
       }
 
-      if (file.size > MAX_UPLOAD) {
-        alertBox.textContent = `${raw.name} 超过 90MB，传不了`;
+      if (file.size > MAX_MULTIPART) {
+        alertBox.textContent = `${raw.name} 超过 ${Math.round(MAX_MULTIPART / 1048576)}MB，传不了`;
         alertBox.className = "alert show error";
         continue;
       }
@@ -442,9 +517,17 @@
       $("#upBar").style.width = "0%";
 
       try {
-        const res = await uploadOne(file, pan.path, (ratio) => {
-          $("#upBar").style.width = Math.round(ratio * 100) + "%";
-        });
+        let res;
+        if (file.size > MAX_UPLOAD) {
+          res = await uploadChunked(file, pan.path, (ratio, i, total) => {
+            $("#upBar").style.width = Math.round(ratio * 100) + "%";
+            $("#upName").textContent = `正在上传 ${raw.name} · ${i}/${total} 片`;
+          });
+        } else {
+          res = await uploadOne(file, pan.path, (ratio) => {
+            $("#upBar").style.width = Math.round(ratio * 100) + "%";
+          });
+        }
         $("#upBar").style.width = "100%";
         toast(`${res.name} 上传完成${res.replaced ? "（已覆盖）" : ""}`);
       } catch (err) {
@@ -475,6 +558,10 @@
   }
 
   async function openPreview(item) {
+    if (item.kind === "multipart") {
+      toast("分片文件不支持预览，直接下载吧");
+      return;
+    }
     const box = $("#pvBody");
     box.textContent = "";
 
@@ -564,6 +651,78 @@
     });
   }
 
+  function uploadChunked(file, dir, onProgress) {
+    const total = Math.ceil(file.size / CHUNK_SIZE);
+    return new Promise(async (resolve, reject) => {
+      try {
+        for (let i = 1; i <= total; i++) {
+          const start = (i - 1) * CHUNK_SIZE;
+          const end = Math.min(start + CHUNK_SIZE, file.size);
+          const blob = file.slice(start, end);
+
+          await new Promise((res2, rej2) => {
+            const xhr = new XMLHttpRequest();
+            xhr.open("POST", "/api/part");
+            xhr.upload.onprogress = (e) => {
+              if (e.lengthComputable) {
+                onProgress(((i - 1) + e.loaded / e.total) / total, i, total);
+              }
+            };
+            xhr.onload = () => {
+              let d = {};
+              try { d = JSON.parse(xhr.responseText); } catch { d = {}; }
+              if (xhr.status >= 200 && xhr.status < 300) res2(d);
+              else rej2(new Error(d.message || `第 ${i} 片失败`));
+            };
+            xhr.onerror = () => rej2(new Error("网络中断"));
+            const fd = new FormData();
+            fd.append("file", blob, "part");
+            fd.append("name", file.name);
+            fd.append("part", String(i));
+            fd.append("total", String(total));
+            fd.append("size", String(file.size));
+            fd.append("mime", file.type || "application/octet-stream");
+            fd.append("dir", dir || "");
+            xhr.send(fd);
+          });
+        }
+        resolve({ name: file.name, size: file.size, kind: "multipart" });
+      } catch (err) {
+        reject(err);
+      }
+    });
+  }
+
+  async function downloadMultipart(item) {
+    const box = $("#uploadProgress");
+    box.hidden = false;
+    $("#upName").textContent = `正在下载 ${item.name}`;
+    $("#upBar").style.width = "0%";
+
+    try {
+      const parts = [];
+      for (let i = 1; i <= item.parts; i++) {
+        const p = `${item.path}.hxp${String(i).padStart(3, "0")}`;
+        const res = await fetch("/api/raw?path=" + encodeURIComponent(p) + "&inline=1");
+        if (!res.ok) throw new Error(`第 ${i} 片下载失败`);
+        parts.push(await res.blob());
+        $("#upBar").style.width = Math.round((i / item.parts) * 100) + "%";
+      }
+      const blob = new Blob(parts, { type: item.mime || "application/octet-stream" });
+      const url = URL.createObjectURL(blob);
+      const a = document.createElement("a");
+      a.href = url;
+      a.download = item.name;
+      a.click();
+      setTimeout(() => URL.revokeObjectURL(url), 60000);
+      toast("下载完成");
+    } catch (err) {
+      toast(err.message || "下载失败");
+    } finally {
+      setTimeout(() => { box.hidden = true; }, 500);
+    }
+  }
+
   async function uploadFiles(files) {
     const alertBox = $("#uploadAlert");
     alertBox.className = "alert";
@@ -575,8 +734,8 @@
         file = await compressImage(file, 8 * 1024 * 1024);
       }
 
-      if (file.size > MAX_UPLOAD) {
-        alertBox.textContent = `${raw.name} 超过 90MB，传不了`;
+      if (file.size > MAX_MULTIPART) {
+        alertBox.textContent = `${raw.name} 超过 ${Math.round(MAX_MULTIPART / 1048576)}MB，传不了`;
         alertBox.className = "alert show error";
         continue;
       }
@@ -588,9 +747,17 @@
       $("#upBar").style.width = "0%";
 
       try {
-        const res = await uploadOne(file, pan.path, (ratio) => {
-          $("#upBar").style.width = Math.round(ratio * 100) + "%";
-        });
+        let res;
+        if (file.size > MAX_UPLOAD) {
+          res = await uploadChunked(file, pan.path, (ratio, i, total) => {
+            $("#upBar").style.width = Math.round(ratio * 100) + "%";
+            $("#upName").textContent = `正在上传 ${raw.name} · ${i}/${total} 片`;
+          });
+        } else {
+          res = await uploadOne(file, pan.path, (ratio) => {
+            $("#upBar").style.width = Math.round(ratio * 100) + "%";
+          });
+        }
         $("#upBar").style.width = "100%";
         toast(`${res.name} 上传完成${res.replaced ? "（已覆盖）" : ""}`);
       } catch (err) {
@@ -611,7 +778,7 @@
     try {
       await api("delete", {
         method: "POST",
-        body: { name: item.name, kind: item.kind || "repo", asset_id: item.asset_id },
+        body: { name: item.name, kind: item.kind || "repo", asset_id: item.asset_id, parts: item.parts },
       });
       toast("已删除");
       loadFiles(pan.path);
@@ -753,12 +920,20 @@
 
     const dl = document.createElement("a");
     dl.className = "act";
-    dl.href = downloadUrl(item);
-    dl.target = "_blank";
-    dl.rel = "noopener";
     dl.title = "下载";
     dl.innerHTML =
       '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8"><path d="M12 3v12"/><path d="m7 11 5 5 5-5"/><path d="M5 21h14"/></svg>';
+    if (item.kind === "multipart") {
+      dl.href = "javascript:void(0)";
+      dl.addEventListener("click", (e) => {
+        e.preventDefault();
+        downloadMultipart(item);
+      });
+    } else {
+      dl.href = downloadUrl(item);
+      dl.target = "_blank";
+      dl.rel = "noopener";
+    }
 
     const cp = document.createElement("button");
     cp.className = "act";

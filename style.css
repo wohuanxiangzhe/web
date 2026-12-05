@@ -1184,3 +1184,67 @@ body.dark .btn-ghost:hover { background: #1e1e29; }
 body.dark .modal { background: rgba(0, 0, 0, 0.7); }
 body.dark .modal-box { background: #14141c; }
 body.dark .toast { background: #1b1b26; }
+
+/* ---------- 上传队列 ---------- */
+
+.upload-queue {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+  margin-bottom: 12px;
+}
+
+.uq-item {
+  display: grid;
+  grid-template-columns: 1fr auto auto;
+  gap: 4px 10px;
+  align-items: center;
+  padding: 10px 12px;
+  border: 1px solid var(--line);
+  border-radius: 10px;
+  background: #fcfcfe;
+}
+
+.uq-name {
+  font-size: 0.8rem;
+  color: var(--ink-2);
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.uq-pct {
+  font-size: 0.72rem;
+  color: var(--ink-3);
+  font-variant-numeric: tabular-nums;
+}
+
+.uq-cancel {
+  width: 22px;
+  height: 22px;
+  border: 0;
+  border-radius: 6px;
+  background: rgba(0, 0, 0, 0.05);
+  color: var(--ink-3);
+  font-size: 1rem;
+  line-height: 1;
+  cursor: pointer;
+}
+
+.uq-cancel:hover { background: rgba(220, 38, 38, 0.12); color: var(--danger); }
+
+.uq-bar {
+  grid-column: 1 / -1;
+  height: 4px;
+  border-radius: 2px;
+  background: #ededf5;
+  overflow: hidden;
+}
+
+.uq-bar span {
+  display: block;
+  height: 100%;
+  width: 0;
+  background: var(--grad);
+  transition: width 0.2s linear;
+}

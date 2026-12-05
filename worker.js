@@ -1902,18 +1902,37 @@ async function getAsset(request, env) {
   const settings = await getSettings(env);
   if (!settings.owner) return json({ error: "no_repo" }, 400);
 
-  const id = Number(new URL(request.url).searchParams.get("id"));
+  const url = new URL(request.url);
+  const id = Number(url.searchParams.get("id"));
+  const name = safeName(url.searchParams.get("name") || "download");
+  const wantDl = url.searchParams.get("dl") === "1";
   if (!id) return json({ error: "bad_id" }, 400);
 
-  const res = await fetchReleaseAsset(env, settings, id);
-  if (!res.ok) return json({ error: "fetch_failed", status: res.status }, 502);
+  const upstream = { ...githubHeaders(settings.token), Accept: "application/octet-stream" };
+  const range = request.headers.get("Range");
+  if (range) upstream.Range = range;
 
-  return new Response(res.body, {
-    headers: {
-      "Content-Type": res.headers.get("Content-Type") || "application/octet-stream",
-      "Cache-Control": "private, no-store",
-    },
-  });
+  const res = await fetch(
+    `https://api.github.com/repos/${encodeURIComponent(settings.owner)}/${encodeURIComponent(
+      settings.name
+    )}/releases/assets/${id}`,
+    { headers: upstream }
+  );
+  if (!res.ok && res.status !== 206) {
+    return json({ error: "fetch_failed", status: res.status }, 502);
+  }
+
+  const headers = {
+    "Content-Type": guessMime(name, res.headers.get("Content-Type")),
+    "Accept-Ranges": "bytes",
+    "Cache-Control": "private, no-store",
+  };
+  const cr = res.headers.get("Content-Range");
+  if (cr) headers["Content-Range"] = cr;
+  if (wantDl) {
+    headers["Content-Disposition"] = `attachment; filename*=UTF-8''${encodeURIComponent(name)}`;
+  }
+  return new Response(res.body, { status: res.status, headers });
 }
 
 async function previewFile(request, env) {

@@ -708,3 +708,31 @@ h1, h2, h3 { margin: 0; font-weight: 700; letter-spacing: -0.028em; line-height:
 .share-item .si-note { font-size: 0.8rem; color: var(--ink-2); margin-top: 5px; }
 .share-item .si-acts { display: flex; gap: 6px; margin-top: 9px; flex-wrap: wrap; }
 .share-item .si-acts .btn { padding: 5px 11px; font-size: 0.76rem; }
+
+.modal-input {
+  width: 100%;
+  padding: 12px 14px;
+  border: 1px solid var(--line-2);
+  border-radius: 12px;
+  background: #fcfcfe;
+  color: var(--ink);
+  font: inherit;
+  font-size: 0.95rem;
+  outline: none;
+}
+.modal-input:focus { border-color: var(--brand); box-shadow: 0 0 0 3px rgba(99,102,241,.14); }
+.modal-actions { display: flex; gap: 10px; justify-content: flex-end; margin-top: 16px; }
+.move-item {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  padding: 12px 14px;
+  border: 1px solid var(--line);
+  border-radius: 11px;
+  margin-bottom: 8px;
+  cursor: pointer;
+  background: #fcfcfe;
+  font-size: 0.9rem;
+}
+.move-item:hover { border-color: var(--brand); background: var(--brand-soft); }
+.move-item .mi-icon { color: var(--brand); }

@@ -786,7 +786,22 @@
       img.alt = item.name;
       box.append(img);
     } else if (VID_RE.test(item.name)) {
-      box.textContent = "正在加载视频…";
+      const wrap = document.createElement("div");
+      wrap.className = "pv-media-loading";
+      const barBox = document.createElement("div");
+      barBox.className = "pv-bar";
+      const fill = document.createElement("span");
+      barBox.append(fill);
+      const txt = document.createElement("p");
+      txt.className = "pv-text";
+      txt.textContent = "正在加载视频 0%";
+      const hint = document.createElement("p");
+      hint.className = "pv-hint";
+      hint.textContent = "加载完自动播放";
+      wrap.append(barBox, txt, hint);
+      box.textContent = "";
+      box.append(wrap);
+
       try {
         const res = await fetch(inlineUrl(item));
         if (!res.ok) throw new Error("HTTP " + res.status);
@@ -802,8 +817,10 @@
             if (r.done) break;
             chunks.push(r.value);
             loaded += r.value.length;
-            box.textContent = total
-              ? "正在加载 " + Math.round((loaded / total) * 100) + "%"
+            const pct = total ? Math.round((loaded / total) * 100) : 0;
+            if (total) fill.style.width = pct + "%";
+            txt.textContent = total
+              ? "正在加载视频 " + pct + "%"
               : "已加载 " + (loaded / 1048576).toFixed(1) + " MB";
           }
         } else {

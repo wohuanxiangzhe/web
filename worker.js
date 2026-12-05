@@ -68,6 +68,20 @@ function safeRelPath(p) {
     .join("/");
 }
 
+const MIME_MAP = {
+  mp4: "video/mp4", webm: "video/webm", mov: "video/quicktime", m4v: "video/mp4",
+  mp3: "audio/mpeg", wav: "audio/wav", m4a: "audio/mp4", ogg: "audio/ogg",
+  png: "image/png", jpg: "image/jpeg", jpeg: "image/jpeg", gif: "image/gif",
+  webp: "image/webp", svg: "image/svg+xml", bmp: "image/bmp", avif: "image/avif",
+  pdf: "application/pdf", txt: "text/plain; charset=utf-8", md: "text/markdown; charset=utf-8",
+  json: "application/json; charset=utf-8", csv: "text/csv; charset=utf-8",
+};
+
+function guessMime(name, fallback) {
+  const ext = String(name || "").split(".").pop().toLowerCase();
+  return MIME_MAP[ext] || fallback || "application/octet-stream";
+}
+
 const escapeHtml = (str) =>
   String(str).replace(/[&<>"']/g, (c) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" }[c]));
 
@@ -1189,7 +1203,7 @@ async function getShare(token, rest, request, env) {
       if (!dl.ok) return json({ error: "not_found" }, 404);
       const inline = query.get("v") === "1";
       const headers = {
-        "Content-Type": dl.headers.get("Content-Type") || "application/octet-stream",
+        "Content-Type": guessMime(file, dl.headers.get("Content-Type")),
         "Cache-Control": "private, no-store",
       };
       if (!inline) {
@@ -1240,7 +1254,7 @@ async function proxyRaw(request, env) {
 
   const filename = path.split("/").pop() || "download";
   const headers = {
-    "Content-Type": res.headers.get("Content-Type") || "application/octet-stream",
+    "Content-Type": guessMime(filename, res.headers.get("Content-Type")),
     "Cache-Control": "private, no-store",
   };
   if (!inline) {

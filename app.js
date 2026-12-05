@@ -2498,7 +2498,20 @@
       const sub = document.createElement("div");
       sub.className = "u-sub";
       const when = u.created_at ? new Date(u.created_at).toLocaleDateString("zh-CN") : "";
-      sub.textContent = (u.role === "admin" ? "管理员" : "普通用户") + (when ? " · " + when : "");
+      const lastMs = u.last_seen ? new Date(u.last_seen).getTime() : 0;
+      const online = lastMs && Date.now() - lastMs < 5 * 60 * 1000;
+      const ipText = u.ip ? " · " + u.ip : "";
+      sub.textContent =
+        (u.role === "admin" ? "管理员" : "普通用户") +
+        (when ? " · 注册 " + when : "") +
+        ipText +
+        (online ? " · 在线" : lastMs ? " · " + new Date(lastMs).toLocaleString("zh-CN") : " · 未登录过");
+
+      if (online) {
+        const dot = document.createElement("i");
+        dot.className = "online-dot";
+        nm.append(dot);
+      }
       meta.append(nm, sub);
 
       const role = document.createElement("span");

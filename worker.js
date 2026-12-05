@@ -436,7 +436,7 @@ async function handleApi(request, env) {
     if (env.DB) await ensureAdmin(env);
     return await handler(request, env);
   } catch (err) {
-    return json({ error: "server_error", detail: String(err) }, 500);
+    return json({ error: "server_error", message: String(err), detail: String(err) }, 500);
   }
 }
 

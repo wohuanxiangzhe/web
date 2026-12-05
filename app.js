@@ -819,15 +819,24 @@
 
       v.addEventListener("error", switchToBlob);
 
-      // 三秒还没拿到元数据，说明流式不通，直接降级
-      setTimeout(() => {
-        if (!switched && v.readyState === 0) switchToBlob();
-      }, 3000);
+      // 只要拿到了元数据就说明流式通了，不再降级
+      let progressed = false;
+      const markProgress = () => {
+        progressed = true;
+      };
+      v.addEventListener("loadedmetadata", markProgress);
+      v.addEventListener("canplay", markProgress);
+      v.addEventListener("progress", markProgress);
 
       v.addEventListener("loadedmetadata", () => {
         if (switched) return;
         v.play().catch(() => {});
       });
+
+      // 十秒都没任何进展才认为流式不通，降级整段下载
+      setTimeout(() => {
+        if (!switched && !progressed && v.readyState === 0) switchToBlob();
+      }, 10000);
     } else if (TXT_RE.test(item.name)) {
       box.textContent = "加载中…";
       try {

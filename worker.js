@@ -2014,6 +2014,16 @@ export default {
     if (pathname === "/api" || pathname.startsWith("/api/") || pathname.startsWith("/s/")) {
       return handleApi(request, env);
     }
-    return env.ASSETS.fetch(request);
+
+    const res = await env.ASSETS.fetch(request);
+    const type = res.headers.get("Content-Type") || "";
+
+    // HTML / JS / CSS 不做强缓存，改完刷新就生效
+    if (type.includes("text/html") || /\.(js|css)$/.test(pathname)) {
+      const headers = new Headers(res.headers);
+      headers.set("Cache-Control", "no-cache, must-revalidate");
+      return new Response(res.body, { status: res.status, headers });
+    }
+    return res;
   },
 };

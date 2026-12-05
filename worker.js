@@ -726,6 +726,97 @@ async function deleteDir(request, env) {
   return json({ ok: true, deleted });
 }
 
+async function listDirs(request, env) {
+  const user = await currentUser(request, env);
+  if (!user) return json({ error: "unauthorized" }, 401);
+
+  const settings = await getSettings(env);
+  if (!settings.owner) return json({ error: "no_repo" }, 400);
+
+  const base = userDir(user);
+  const dirs = [];
+
+  const walk = async (prefix, depth) => {
+    if (depth > 4) return;
+    const res = await fetch(githubContentsUrl(settings.owner, settings.name, settings.branch, prefix), {
+      headers: githubHeaders(settings.token),
+    });
+    if (!res.ok) return;
+    const data = await res.json();
+    for (const it of Array.isArray(data) ? data : []) {
+      if (it.type !== "dir") continue;
+      const rel = it.path.slice(base.length + 1);
+      dirs.push(rel);
+      await walk(it.path, depth + 1);
+    }
+  };
+
+  await walk(base, 0);
+  return json({ ok: true, dirs });
+}
+
+async function moveItem(request, env) {
+  const user = await currentUser(request, env);
+  if (!user) return json({ error: "unauthorized" }, 401);
+
+  const settings = await getSettings(env);
+  if (!settings.owner || !settings.token) return json({ error: "no_write" }, 400);
+
+  const body = await request.json().catch(() => null);
+  const rel = safeRelPath(body?.path || "");
+  const type = body?.type === "dir" ? "dir" : "file";
+  const kind = body?.kind || "repo";
+  const toDir = safeRelPath(body?.toDir || "");
+  if (!rel) return json({ error: "bad_path" }, 400);
+
+  if (kind === "release") return json({ error: "release_no_move", message: "Releases 里的文件不能移动" }, 400);
+
+  const base = userDir(user);
+  const segs = rel.split("/");
+  const name = segs.pop();
+  const fromParent = segs.join("/");
+  if (fromParent === toDir) return json({ ok: true, unchanged: true });
+
+  // 不能把文件夹移到自己里面
+  if (type === "dir" && (toDir === rel || toDir.startsWith(rel + "/"))) {
+    return json({ error: "bad_target", message: "不能移动到自己的子目录里" }, 400);
+  }
+
+  const oldFull = `${base}/${rel}`;
+  const targetBase = `${base}/${toDir ? toDir + "/" : ""}${name}`;
+
+  if (type === "dir") {
+    const files = await walkFiles(env, settings, oldFull);
+    if (!files.length) return json({ error: "not_found" }, 404);
+    for (const f of files) {
+      await moveFile(env, settings, f, targetBase + f.slice(oldFull.length));
+    }
+    return json({ ok: true, moved: files.length });
+  }
+
+  if (kind === "multipart") {
+    const manifestPath = `${oldFull}.hxm.json`;
+    const manifest = await fetch(githubContentsUrl(settings.owner, settings.name, settings.branch, manifestPath), {
+      headers: githubHeaders(settings.token),
+    }).then((r) => (r.ok ? r.json() : null));
+    if (!manifest) return json({ error: "not_found" }, 404);
+
+    const data = JSON.parse(atob(String(manifest.content || "").replace(/\n/g, "")));
+    for (let i = 1; i <= (data.parts || 0); i++) {
+      const sfx = String(i).padStart(3, "0");
+      await moveFile(env, settings, `${oldFull}.hxp${sfx}`, `${targetBase}.hxp${sfx}`);
+    }
+    data.parent = toDir;
+    await putContent(env, settings, `${targetBase}.hxm.json`, btoa(JSON.stringify(data)), "move manifest");
+    await deletePath(env, settings, manifestPath, "move manifest");
+    return json({ ok: true });
+  }
+
+  const ok = await moveFile(env, settings, oldFull, targetBase);
+  if (!ok) return json({ error: "move_failed", message: "移动失败" }, 502);
+  return json({ ok: true });
+}
+
 async function renameItem(request, env) {
   const user = await currentUser(request, env);
   if (!user) return json({ error: "unauthorized" }, 401);
@@ -1009,22 +1100,24 @@ async function createShare(request, env) {
     size = meta.size || 0;
   }
 
+  const code = String(body?.code || "").trim().slice(0, 8);
   const token = randomHex(9);
   const now = Date.now();
   await env.DB.prepare(
-    `INSERT INTO shares (token, user_id, path, name, size, created_at, expires_at, kind, asset_id)
-     VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?9)`
+    `INSERT INTO shares (token, user_id, path, name, size, created_at, expires_at, kind, asset_id, code)
+     VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?9, ?10)`
   )
     .bind(
       token, user.id, path, shareName, size,
       new Date(now).toISOString(),
       days > 0 ? new Date(now + days * 86400000).toISOString() : null,
       kind,
-      assetId
+      assetId,
+      code || null
     )
     .run();
 
-  return json({ ok: true, token, url: `/s/${token}`, days });
+  return json({ ok: true, token, url: `/s/${token}`, days, code: code || null });
 }
 
 function sharePageHtml(row, dir, items) {
@@ -1124,7 +1217,7 @@ async function listMyShares(request, env) {
   if (!user) return json({ error: "unauthorized" }, 401);
 
   const { results } = await env.DB.prepare(
-    `SELECT token, path, name, size, created_at, expires_at, kind, note, views
+    `SELECT token, path, name, size, created_at, expires_at, kind, note, views, code
        FROM shares WHERE user_id = ?1 ORDER BY created_at DESC LIMIT 200`
   )
     .bind(user.id)
@@ -1166,6 +1259,38 @@ async function setShareNote(request, env) {
   return json({ ok: true, note });
 }
 
+function shareCodePage(row, error) {
+  const title = escapeHtml(row.name || "分享");
+  const err = error ? `<p class="err">${escapeHtml(error)}</p>` : "";
+  return `<!doctype html>
+<html lang="zh-CN"><head><meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover">
+<title>${title} · 幻想分享</title>
+<style>
+*{box-sizing:border-box}
+body{margin:0;min-height:100vh;display:grid;place-items:center;background:#fbfbfd;color:#12121a;font-family:-apple-system,BlinkMacSystemFont,"PingFang SC","Noto Sans SC","Microsoft YaHei",sans-serif}
+body::before{content:"";position:fixed;inset:-30% -20% auto -20%;height:80vh;pointer-events:none;background:radial-gradient(40vw 40vw at 20% 0%,rgba(99,102,241,.12),transparent 62%),radial-gradient(34vw 34vw at 85% 8%,rgba(6,182,212,.1),transparent 62%)}
+.card{position:relative;width:min(380px,calc(100vw - 32px));background:#fff;border:1px solid #e8e8f0;border-radius:20px;padding:28px 24px;box-shadow:0 24px 60px -24px rgba(16,16,40,.22);text-align:center}
+.mark{width:44px;height:44px;border-radius:13px;margin:0 auto 16px;background:linear-gradient(120deg,#6366f1,#06b6d4);color:#fff;display:grid;place-items:center;font-weight:800}
+h1{font-size:1.1rem;margin:0 0 6px;word-break:break-all}
+p.sub{margin:0 0 18px;color:#8a8a9e;font-size:.84rem}
+input{width:100%;padding:12px 14px;border:1px solid #dcdce8;border-radius:12px;font-size:1rem;text-align:center;letter-spacing:.2em;outline:none;background:#fcfcfe}
+input:focus{border-color:#4f46e5;box-shadow:0 0 0 3px rgba(79,70,229,.14)}
+button{width:100%;margin-top:12px;padding:12px;border:0;border-radius:12px;background:#4f46e5;color:#fff;font-size:.95rem;font-weight:600;cursor:pointer}
+.err{color:#dc2626;font-size:.84rem;margin:0 0 12px}
+</style></head>
+<body><div class="card">
+  <div class="mark">幻</div>
+  <h1>${title}</h1>
+  <p class="sub">这个分享需要提取码</p>
+  ${err}
+  <form method="get">
+    <input name="code" placeholder="输入提取码" autocomplete="off" autofocus maxlength="8">
+    <button type="submit">打开</button>
+  </form>
+</div></body></html>`;
+}
+
 async function getShare(token, rest, request, env) {
   const row = await env.DB.prepare(
     `SELECT token, path, name, expires_at, kind, asset_id FROM shares WHERE token = ?1`
@@ -1186,10 +1311,20 @@ async function getShare(token, rest, request, env) {
     /* 计数失败不影响下载 */
   }
 
+  const query = new URL(request.url).searchParams;
+
+  if (row.code) {
+    const given = String(query.get("code") || "").trim();
+    if (given !== row.code) {
+      return new Response(shareCodePage(row, given ? "提取码不对" : ""), {
+        headers: { "Content-Type": "text/html; charset=utf-8", "Cache-Control": "no-store" },
+      });
+    }
+  }
+
   const settings = await getSettings(env);
   if (!settings.owner) return json({ error: "no_repo" }, 400);
 
-  const query = new URL(request.url).searchParams;
   const dir = safeRelPath(query.get("dir") || "");
   const fileRaw = query.get("f") || "";
   const file = fileRaw ? safeName(fileRaw) : "";
@@ -1526,6 +1661,8 @@ const ROUTES = {
   "POST part": uploadPart,
   "POST rmdir": deleteDir,
   "POST rename": renameItem,
+  "GET dirs": listDirs,
+  "POST move": moveItem,
   "POST delete": deleteFile,
   "POST share": createShare,
   "GET shares": listMyShares,

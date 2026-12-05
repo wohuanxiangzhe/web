@@ -366,6 +366,19 @@ async function fetchReleaseAsset(env, settings, assetId) {
   );
 }
 
+async function logActivity(env, user, action, name, size, path) {
+  try {
+    await env.DB.prepare(
+      `INSERT INTO activity (user_id, action, name, size, path, created_at)
+       VALUES (?1, ?2, ?3, ?4, ?5, ?6)`
+    )
+      .bind(user.id, action, String(name || "").slice(0, 200), Number(size) || 0, String(path || "").slice(0, 300), new Date().toISOString())
+      .run();
+  } catch {
+    /* 日志失败不影响主流程 */
+  }
+}
+
 /* ---------- 人机验证（Turnstile） ---------- */
 
 // 现有 widget 的 sitekey（公开信息，写死没问题），环境变量可覆盖
@@ -1004,6 +1017,7 @@ async function uploadPart(request, env) {
     const manifestPath = `${dir}/${prefix}${name}.hxm.json`;
     const mres = await putContent(env, settings, manifestPath, btoa(manifest), `manifest ${name}`);
     if (!mres.ok) return json({ error: "manifest_failed" }, 502);
+    await logActivity(env, user, "upload", name, size, partPath);
   }
 
   return json({ ok: true, part, total });
@@ -1076,6 +1090,7 @@ async function uploadFile(request, env) {
     return json({ error: "upload_failed", status: res.status, message: detail.slice(0, 160) }, 502);
   }
 
+  await logActivity(env, user, "upload", name, file.size, path);
   return json({ ok: true, name, size: file.size, replaced: Boolean(sha) });
 }
 
@@ -2388,6 +2403,21 @@ async function adminRaw(request, env) {
   return new Response(res.body, { status: res.status, headers });
 }
 
+async function adminActivity(request, env) {
+  const user = await currentUser(request, env);
+  if (!isAdmin(user)) return json({ error: "forbidden" }, 403);
+
+  const { results } = await env.DB.prepare(
+    `SELECT a.id, a.action, a.name, a.size, a.created_at, u.username
+       FROM activity a
+       LEFT JOIN users u ON u.id = a.user_id
+      ORDER BY a.id DESC
+      LIMIT 300`
+  ).all();
+
+  return json({ ok: true, items: results || [] });
+}
+
 async function adminQuota(request, env) {
   const user = await currentUser(request, env);
   if (!isAdmin(user)) return json({ error: "forbidden" }, 403);
@@ -2482,6 +2512,7 @@ const ROUTES = {
   "GET quota": myQuota,
   "POST quota": takeQuota,
   "GET admin/quota": adminQuota,
+  "GET admin/activity": adminActivity,
   "GET admin/files": adminFiles,
   "GET admin/raw": adminRaw,
   "POST admin/ban": adminBan,

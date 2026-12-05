@@ -8,17 +8,25 @@
 web/
 ├─ index.html        主页
 ├─ login.html        登录 / 注册
-├─ pan.html          资源库
+├─ pan.html          资源库（我的文件）
 ├─ admin.html        管理页（仅站长）
 ├─ style.css         样式
 ├─ app.js            前端逻辑
 ├─ favicon.svg
-├─ worker.js         后端：/api/* 全部接口
+├─ worker.js         后端：/api/* 与 /s/* 全部接口
 ├─ wrangler.jsonc    Worker 配置
 └─ .assetsignore     发布时排除的文件
 ```
 
-`/api/*` 由 `worker.js` 处理，其余路径交给静态资源。
+`/api/*` 和 `/s/*` 由 `worker.js` 处理，其余路径交给静态资源。
+
+## 每个人一个独立空间
+
+- 每个账号注册后自动在资源仓库里拥有 `u_<用户ID>/` 目录
+- 只能看到、上传、删除自己目录里的文件，碰不到别人的
+- 上传按钮在资源库页面，单文件最大 **30 MB**（Worker 免费计划内存限制）
+- 图片超过 2 MB 会自动压缩再传，原始 50 MB 的照片也能传
+- 文件可以生成分享链接，默认 7 天有效，别人不用登录就能下载
 
 ## 部署
 
@@ -64,15 +72,31 @@ CREATE TABLE IF NOT EXISTS settings (
   key   TEXT PRIMARY KEY,
   value TEXT NOT NULL
 );
+
+CREATE TABLE IF NOT EXISTS shares (
+  token      TEXT PRIMARY KEY,
+  user_id    INTEGER NOT NULL,
+  path       TEXT NOT NULL,
+  name       TEXT NOT NULL,
+  size       INTEGER,
+  created_at TEXT NOT NULL,
+  expires_at TEXT
+);
 ```
+
+## 资源仓库
+
+在 `/admin.html` 填一个 GitHub 仓库，所有用户的文件都放在这个仓库里，每人一个 `u_<ID>/` 子目录。
+
+Token 需要 **Contents: Read and write**（Classic Token 勾 `repo` 整块），因为要上传和删除。
 
 ## 第一次使用
 
 1. 用 `ADMIN_USER` / `ADMIN_PASSWORD` 登录
 2. 打开 `/admin.html`
-3. 填资源库：GitHub 用户名 / 仓库名 / 分支（私有仓库再填只读 Token）
-4. 把文件放进那个仓库
-5. 别人注册登录，就能看到这些文件
+3. 填资源库：GitHub 用户名 / 仓库名 / 分支 / 读写 Token
+4. 保存后回资源库，点「上传文件」
+5. 别人注册登录，各自有独立目录
 
 ## 接口
 
@@ -85,16 +109,22 @@ CREATE TABLE IF NOT EXISTS settings (
 | `/api/me` | GET | 当前用户 |
 | `/api/site` | GET | 资源库 + 是否管理员 |
 | `/api/site` | POST | 设置资源库（仅站长） |
-| `/api/files?path=` | GET | 列目录 |
+| `/api/files?path=` | GET | 列自己的目录 |
+| `/api/upload` | POST | 上传（multipart，最大 30MB） |
+| `/api/delete` | POST | 删除自己的文件 |
+| `/api/share` | POST | 生成分享链接 |
+| `/s/<token>` | GET | 分享下载（无需登录） |
 | `/api/raw?path=` | GET | 私有仓库下载代理 |
 | `/api/admin/users` | GET | 用户列表（仅站长） |
 | `/api/admin/delete` | POST | 删除用户（仅站长） |
 | `/api/admin/password` | POST | 重置密码（仅站长） |
 | `/api/admin/stats` | GET | 统计（仅站长） |
 | `/api/health` | GET | 状态 |
+| `/api/diag` | GET | 部署自检 |
 
 ## 限制
 
-- 单文件 100 MB（GitHub 限制）
+- 单文件 30 MB（Worker 免费计划内存限制；GitHub 本身限 100 MB）
+- 图片会自动压缩，原始大小可以更大
 - 公开仓库谁都能下载，隐私文件用私有仓库 + Token
-- jsDelivr 单文件 20 MB 上限，私有仓库走代理不受影响
+- 分享链接默认 7 天，最长 365 天

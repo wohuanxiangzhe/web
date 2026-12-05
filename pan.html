@@ -74,12 +74,16 @@
     <div class="pan-top">
       <span class="user-chip">
         <span class="ava" id="repoAva">幻</span>
-        <span id="repoLabel">幻想</span>
+        <span id="repoLabel">我的文件</span>
       </span>
+      <label class="btn btn-primary btn-sm" id="btnUpload">
+        上传文件
+        <input type="file" id="fileInput" multiple hidden>
+      </label>
       <button class="btn btn-ghost btn-sm" id="btnAdminEdit" type="button" hidden>设置资源库</button>
       <a class="btn btn-ghost btn-sm" href="/admin.html" id="btnAdminPage" hidden>管理</a>
-      <a class="btn btn-ghost btn-sm" id="btnUpload" target="_blank" rel="noopener" hidden>上传文件</a>
     </div>
+    <div class="alert" id="uploadAlert" role="alert"></div>
 
     <div class="pan-toolbar">
       <label class="search">

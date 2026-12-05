@@ -5,6 +5,8 @@ const SESSION_COOKIE = "hx_session";
 const SESSION_SECONDS = 30 * 24 * 3600;
 // Workers 免费计划单次 CPU 只有 10ms，PBKDF2 迭代不能开太高。
 const PBKDF2_ITERATIONS = 10000;
+// Worker 免费计划内存 128MB，文件要转 base64，30MB 是安全上限
+const MAX_UPLOAD = 30 * 1024 * 1024;
 
 const json = (data, status = 200, headers = {}) =>
   new Response(JSON.stringify(data), {
@@ -41,6 +43,28 @@ async function hashPassword(password, saltHex) {
     256
   );
   return toHex(bits);
+}
+
+function safeName(name) {
+  const cleaned = String(name || "file")
+    .replace(/[\\/:*?"<>|\u0000-\u001f]/g, "_")
+    .replace(/^\.+/, "")
+    .trim()
+    .slice(0, 120);
+  return cleaned || "file";
+}
+
+const userDir = (user) => `u_${user.id}`;
+
+async function toBase64(file) {
+  const buf = await file.arrayBuffer();
+  const bytes = new Uint8Array(buf);
+  let binary = "";
+  const chunk = 0x8000;
+  for (let i = 0; i < bytes.length; i += chunk) {
+    binary += String.fromCharCode.apply(null, bytes.subarray(i, i + chunk));
+  }
+  return btoa(binary);
 }
 
 function safeEqual(a, b) {
@@ -291,21 +315,183 @@ async function listFiles(request, env) {
   const settings = await getSettings(env);
   if (!settings.owner) return json({ error: "no_repo", message: "站长还没配置资源仓库" }, 400);
 
-  const path = new URL(request.url).searchParams.get("path") || "";
-  const res = await fetch(githubContentsUrl(settings.owner, settings.name, settings.branch, path), {
+  const dir = userDir(user);
+  const sub = new URL(request.url).searchParams.get("path") || "";
+  const target = sub ? `${dir}/${sub}` : dir;
+  if (!target.startsWith(dir)) return json({ error: "bad_path" }, 400);
+
+  const res = await fetch(githubContentsUrl(settings.owner, settings.name, settings.branch, target), {
     headers: githubHeaders(settings.token),
   });
 
-  if (!res.ok) {
-    return json({ error: "github_error", status: res.status, message: "读取仓库失败" }, 502);
-  }
+  if (res.status === 404) return json({ ok: true, path: sub, branch: settings.branch, items: [] });
+  if (!res.ok) return json({ error: "github_error", status: res.status, message: "读取仓库失败" }, 502);
 
   const data = await res.json();
   const items = (Array.isArray(data) ? data : [data])
     .filter((it) => it && (it.type === "file" || it.type === "dir"))
-    .map((it) => ({ name: it.name, path: it.path, type: it.type, size: it.size || 0, sha: it.sha }));
+    .map((it) => ({
+      name: it.name,
+      path: it.path.slice(dir.length + 1),
+      type: it.type,
+      size: it.size || 0,
+      sha: it.sha,
+    }));
 
-  return json({ ok: true, path, branch: settings.branch, items });
+  return json({ ok: true, path: sub, branch: settings.branch, items });
+}
+
+async function uploadFile(request, env) {
+  const user = await currentUser(request, env);
+  if (!user) return json({ error: "unauthorized", message: "请先登录" }, 401);
+
+  const settings = await getSettings(env);
+  if (!settings.owner) return json({ error: "no_repo", message: "站长还没配置资源仓库" }, 400);
+  if (!settings.token) return json({ error: "no_write", message: "资源仓库需要读写 Token 才能上传" }, 400);
+
+  let form;
+  try {
+    form = await request.formData();
+  } catch {
+    return json({ error: "bad_form" }, 400);
+  }
+
+  const file = form.get("file");
+  if (!file || typeof file === "string") return json({ error: "no_file", message: "没收到文件" }, 400);
+  if (file.size > MAX_UPLOAD) {
+    return json({ error: "too_large", message: `单文件最大 ${Math.floor(MAX_UPLOAD / 1048576)}MB` }, 413);
+  }
+
+  const dir = userDir(user);
+  const name = safeName(file.name);
+  const path = `${dir}/${name}`;
+  const branch = settings.branch;
+  const content = await toBase64(file);
+
+  let sha = null;
+  const head = await fetch(githubContentsUrl(settings.owner, settings.name, branch, path), {
+    headers: githubHeaders(settings.token),
+  });
+  if (head.ok) {
+    const meta = await head.json().catch(() => null);
+    if (meta && meta.sha) sha = meta.sha;
+  }
+
+  const body = { message: `upload ${name}`, content, branch };
+  if (sha) body.sha = sha;
+
+  const res = await fetch(
+    `https://api.github.com/repos/${encodeURIComponent(settings.owner)}/${encodeURIComponent(
+      settings.name
+    )}/contents/${path.split("/").map(encodeURIComponent).join("/")}`,
+    {
+      method: "PUT",
+      headers: { ...githubHeaders(settings.token), "Content-Type": "application/json" },
+      body: JSON.stringify(body),
+    }
+  );
+
+  if (!res.ok) {
+    const detail = await res.text().catch(() => "");
+    return json({ error: "upload_failed", status: res.status, message: detail.slice(0, 160) }, 502);
+  }
+
+  return json({ ok: true, name, size: file.size, replaced: Boolean(sha) });
+}
+
+async function deleteFile(request, env) {
+  const user = await currentUser(request, env);
+  if (!user) return json({ error: "unauthorized" }, 401);
+
+  const settings = await getSettings(env);
+  if (!settings.owner || !settings.token) return json({ error: "no_write" }, 400);
+
+  const body = await request.json().catch(() => null);
+  const name = safeName(body?.name || "");
+  if (!name) return json({ error: "bad_name" }, 400);
+
+  const path = `${userDir(user)}/${name}`;
+  const branch = settings.branch;
+
+  const head = await fetch(githubContentsUrl(settings.owner, settings.name, branch, path), {
+    headers: githubHeaders(settings.token),
+  });
+  if (!head.ok) return json({ error: "not_found", message: "文件不存在" }, 404);
+  const meta = await head.json();
+
+  const res = await fetch(
+    `https://api.github.com/repos/${encodeURIComponent(settings.owner)}/${encodeURIComponent(
+      settings.name
+    )}/contents/${path.split("/").map(encodeURIComponent).join("/")}`,
+    {
+      method: "DELETE",
+      headers: { ...githubHeaders(settings.token), "Content-Type": "application/json" },
+      body: JSON.stringify({ message: `delete ${name}`, sha: meta.sha, branch }),
+    }
+  );
+
+  if (!res.ok) return json({ error: "delete_failed", status: res.status }, 502);
+  return json({ ok: true });
+}
+
+async function createShare(request, env) {
+  const user = await currentUser(request, env);
+  if (!user) return json({ error: "unauthorized", message: "请先登录" }, 401);
+
+  const settings = await getSettings(env);
+  if (!settings.owner) return json({ error: "no_repo" }, 400);
+
+  const body = await request.json().catch(() => null);
+  const name = safeName(body?.name || "");
+  const days = Math.min(Math.max(Number(body?.days) || 7, 1), 365);
+  if (!name) return json({ error: "bad_name" }, 400);
+
+  const path = `${userDir(user)}/${name}`;
+  const head = await fetch(githubContentsUrl(settings.owner, settings.name, settings.branch, path), {
+    headers: githubHeaders(settings.token),
+  });
+  if (!head.ok) return json({ error: "not_found", message: "文件不存在" }, 404);
+  const meta = await head.json();
+
+  const token = randomHex(9);
+  const now = Date.now();
+  await env.DB.prepare(
+    `INSERT INTO shares (token, user_id, path, name, size, created_at, expires_at)
+     VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7)`
+  )
+    .bind(token, user.id, path, name, meta.size || 0, new Date(now).toISOString(), new Date(now + days * 86400000).toISOString())
+    .run();
+
+  return json({ ok: true, token, url: `/s/${token}`, days });
+}
+
+async function getShare(token, request, env) {
+  const row = await env.DB.prepare(
+    `SELECT token, path, name, expires_at FROM shares WHERE token = ?1`
+  )
+    .bind(token)
+    .first();
+
+  if (!row) return json({ error: "not_found", message: "链接不存在" }, 404);
+  if (row.expires_at && row.expires_at < new Date().toISOString()) {
+    return json({ error: "expired", message: "这个链接过期了" }, 410);
+  }
+
+  const settings = await getSettings(env);
+  if (!settings.owner) return json({ error: "no_repo" }, 400);
+
+  const res = await fetch(githubRawUrl(settings.owner, settings.name, settings.branch, row.path), {
+    headers: githubHeaders(settings.token),
+  });
+  if (!res.ok) return json({ error: "fetch_failed", status: res.status }, 502);
+
+  return new Response(res.body, {
+    headers: {
+      "Content-Type": res.headers.get("Content-Type") || "application/octet-stream",
+      "Content-Disposition": `attachment; filename*=UTF-8''${encodeURIComponent(row.name)}`,
+      "Cache-Control": "private, no-store",
+    },
+  });
 }
 
 async function proxyRaw(request, env) {
@@ -410,6 +596,9 @@ const ROUTES = {
   "GET site": getSite,
   "POST site": saveSite,
   "GET files": listFiles,
+  "POST upload": uploadFile,
+  "POST delete": deleteFile,
+  "POST share": createShare,
   "GET raw": proxyRaw,
   "GET admin/users": adminUsers,
   "POST admin/delete": adminDelete,
@@ -420,6 +609,17 @@ const ROUTES = {
 
 async function handleApi(request, env) {
   const { pathname } = new URL(request.url);
+
+  if (pathname.startsWith("/s/")) {
+    const token = pathname.slice(3).split("/")[0];
+    if (!env.DB) return json({ error: "no_db" }, 503);
+    try {
+      return await getShare(token, request, env);
+    } catch (err) {
+      return json({ error: "server_error", message: String(err) }, 500);
+    }
+  }
+
   const path = pathname.replace(/^\/api\/?/, "").replace(/\/+$/, "");
 
   // 保留原有探针
@@ -446,6 +646,15 @@ async function handleApi(request, env) {
     });
   }
 
+  if (path.startsWith("share/")) {
+    if (!env.DB) return json({ error: "no_db" }, 503);
+    try {
+      return await getShare(path.slice(6), request, env);
+    } catch (err) {
+      return json({ error: "server_error", message: String(err) }, 500);
+    }
+  }
+
   if (!env.DB && path !== "health") {
     return json({ error: "no_db", message: "还没绑定 D1 数据库" }, 503);
   }
@@ -464,7 +673,7 @@ async function handleApi(request, env) {
 export default {
   async fetch(request, env) {
     const { pathname } = new URL(request.url);
-    if (pathname === "/api" || pathname.startsWith("/api/")) {
+    if (pathname === "/api" || pathname.startsWith("/api/") || pathname.startsWith("/s/")) {
       return handleApi(request, env);
     }
     return env.ASSETS.fetch(request);

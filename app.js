@@ -18,10 +18,13 @@
 
   async function api(path, options = {}) {
     const init = { credentials: "same-origin", ...options };
-    if (options.body && typeof options.body !== "string") {
+    const isForm = options.body instanceof FormData;
+    if (options.body && typeof options.body !== "string" && !isForm) {
       init.body = JSON.stringify(options.body);
     }
-    if (init.body) init.headers = { "Content-Type": "application/json", ...(options.headers || {}) };
+    if (init.body && !isForm) {
+      init.headers = { "Content-Type": "application/json", ...(options.headers || {}) };
+    }
 
     const res = await fetch("/api/" + path, init);
     let data = {};
@@ -207,6 +210,16 @@
     });
 
     $("#btnRefresh").addEventListener("click", () => loadFiles(pan.path));
+
+    const input = $("#fileInput");
+    if (input) {
+      input.addEventListener("change", () => {
+        if (input.files && input.files.length) {
+          uploadFiles(Array.from(input.files));
+          input.value = "";
+        }
+      });
+    }
     $("#btnAdminEdit").addEventListener("click", () => showAdmin());
 
     $("#repoForm").addEventListener("submit", async (e) => {
@@ -331,17 +344,102 @@
     if (adminPage) adminPage.hidden = !pan.admin;
 
     const up = $("#btnUpload");
-    if (pan.admin && repo) {
-      up.hidden = false;
-      up.href =
-        "https://github.com/" +
-        encodeURIComponent(repo.owner) +
-        "/" +
-        encodeURIComponent(repo.name) +
-        "/upload/" +
-        encodeURIComponent(repo.branch || "main");
-    } else {
-      up.hidden = true;
+    if (up) up.hidden = false;
+  }
+
+  const MAX_UPLOAD = 30 * 1024 * 1024;
+
+  async function compressImage(file, limit) {
+    if (!file.type.startsWith("image/") || file.size <= 2 * 1024 * 1024) return file;
+    try {
+      const bmp = await createImageBitmap(file);
+      let scale = 1;
+      const maxSide = 2400;
+      if (Math.max(bmp.width, bmp.height) > maxSide) {
+        scale = maxSide / Math.max(bmp.width, bmp.height);
+      }
+      const canvas = document.createElement("canvas");
+      const ctx = canvas.getContext("2d");
+      let quality = 0.88;
+
+      for (let i = 0; i < 9; i++) {
+        canvas.width = Math.max(1, Math.round(bmp.width * scale));
+        canvas.height = Math.max(1, Math.round(bmp.height * scale));
+        ctx.clearRect(0, 0, canvas.width, canvas.height);
+        ctx.drawImage(bmp, 0, 0, canvas.width, canvas.height);
+        const blob = await new Promise((r) => canvas.toBlob(r, "image/jpeg", quality));
+        if (!blob) break;
+        if (blob.size <= limit) {
+          const name = file.name.replace(/\.[^.]+$/, "") + ".jpg";
+          return new File([blob], name, { type: "image/jpeg" });
+        }
+        quality = Math.max(0.42, quality - 0.1);
+        if (quality <= 0.45) scale *= 0.78;
+      }
+    } catch {
+      /* 压不了就原样传 */
+    }
+    return file;
+  }
+
+  async function uploadFiles(files) {
+    const alertBox = $("#uploadAlert");
+    alertBox.className = "alert";
+    const btn = $("#btnUpload");
+
+    for (const raw of files) {
+      let file = raw;
+      if (file.type.startsWith("image/")) {
+        file = await compressImage(file, 8 * 1024 * 1024);
+      }
+
+      if (file.size > MAX_UPLOAD) {
+        alertBox.textContent = `${raw.name} 超过 30MB，传不了`;
+        alertBox.className = "alert show error";
+        continue;
+      }
+
+      btn.style.opacity = "0.6";
+      btn.style.pointerEvents = "none";
+      const fd = new FormData();
+      fd.append("file", file);
+      try {
+        const res = await api("upload", { method: "POST", body: fd });
+        toast(`${res.name} 上传完成${res.replaced ? "（已覆盖）" : ""}`);
+      } catch (err) {
+        alertBox.textContent = `${raw.name}：${err.message || "上传失败"}`;
+        alertBox.className = "alert show error";
+      } finally {
+        btn.style.opacity = "";
+        btn.style.pointerEvents = "";
+      }
+    }
+    loadFiles(pan.path);
+  }
+
+  async function shareFile(item) {
+    try {
+      const data = await api("share", { method: "POST", body: { name: item.name, days: 7 } });
+      const link = location.origin + data.url;
+      try {
+        await navigator.clipboard.writeText(link);
+        toast("分享链接已复制，7 天有效");
+      } catch {
+        window.prompt("分享链接（7 天有效）：", link);
+      }
+    } catch (err) {
+      toast(err.message || "生成失败");
+    }
+  }
+
+  async function removeFile(item) {
+    if (!window.confirm("删除 " + item.name + "？删了就找不回来。")) return;
+    try {
+      await api("delete", { method: "POST", body: { name: item.name } });
+      toast("已删除");
+      loadFiles(pan.path);
+    } catch (err) {
+      toast(err.message || "删除失败");
     }
   }
 
@@ -478,7 +576,23 @@
       }
     });
 
-    actions.append(dl, cp);
+    const sh = document.createElement("button");
+    sh.className = "act";
+    sh.type = "button";
+    sh.title = "生成分享链接";
+    sh.innerHTML =
+      '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8"><circle cx="18" cy="5" r="3"/><circle cx="6" cy="12" r="3"/><circle cx="18" cy="19" r="3"/><path d="m8.6 10.6 6.8-4.2M8.6 13.4l6.8 4.2"/></svg>';
+    sh.addEventListener("click", () => shareFile(item));
+
+    const del = document.createElement("button");
+    del.className = "act";
+    del.type = "button";
+    del.title = "删除";
+    del.innerHTML =
+      '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8"><path d="M4 7h16M9 7V5h6v2M6 7l1 13h10l1-13"/></svg>';
+    del.addEventListener("click", () => removeFile(item));
+
+    actions.append(dl, cp, sh, del);
     row.append(actions);
     return row;
   }

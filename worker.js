@@ -1424,26 +1424,34 @@ async function fileSharePage(env, settings, row) {
     preview = `<img class="pv" src="?raw=1" alt="">`;
   } else if (isVid) {
     preview = `<div class="pv-wrap">
-      <div class="pv-loading" id="pvLoading">正在加载视频…</div>
       <video class="pv" id="pvVideo" controls playsinline preload="metadata"></video>
+      <div class="pv-loading" id="pvLoading">
+        <div class="pv-bar"><span id="pvBar"></span></div>
+        <p class="pv-text" id="pvText">正在加载视频 0%</p>
+        <p class="pv-hint">加载完会自动播放，别关页面</p>
+      </div>
     </div>
     <script>
     (function(){
       var v = document.getElementById('pvVideo');
       var l = document.getElementById('pvLoading');
+      var bar = document.getElementById('pvBar');
+      var txt = document.getElementById('pvText');
       if (!v) return;
 
-      function setText(t, isErr){
+      function fail(msg){
         if (!l) return;
-        l.style.display = 'block';
-        l.className = 'pv-loading' + (isErr ? ' err' : '');
-        l.textContent = t;
+        l.style.display = 'flex';
+        l.className = 'pv-loading err';
+        if (txt) txt.textContent = msg;
+        if (bar) bar.parentNode.style.display = 'none';
       }
 
       (async function(){
         try {
           var res = await fetch('?raw=1');
           if (!res.ok) throw new Error('HTTP ' + res.status);
+
           var total = Number(res.headers.get('content-length')) || 0;
           var chunks = [];
           var loaded = 0;
@@ -1455,14 +1463,15 @@ async function fileSharePage(env, settings, row) {
               if (r.done) break;
               chunks.push(r.value);
               loaded += r.value.length;
-              if (total) {
-                setText('正在加载 ' + Math.round(loaded / total * 100) + '%');
-              } else {
-                setText('已加载 ' + (loaded / 1048576).toFixed(1) + ' MB');
+              var pct = total ? Math.round(loaded / total * 100) : 0;
+              if (bar && total) bar.style.width = pct + '%';
+              if (txt) {
+                txt.textContent = total
+                  ? '正在加载视频 ' + pct + '%'
+                  : '已加载 ' + (loaded / 1048576).toFixed(1) + ' MB';
               }
             }
-            var blob = new Blob(chunks, { type: 'video/mp4' });
-            v.src = URL.createObjectURL(blob);
+            v.src = URL.createObjectURL(new Blob(chunks, { type: 'video/mp4' }));
           } else {
             var buf = await res.arrayBuffer();
             v.src = URL.createObjectURL(new Blob([buf], { type: 'video/mp4' }));
@@ -1471,9 +1480,13 @@ async function fileSharePage(env, settings, row) {
           if (l) l.style.display = 'none';
           v.play().catch(function(){});
         } catch (err) {
-          setText('加载失败：' + (err.message || '网络错误') + '。点下面「下载文件」用本地播放器看。', true);
+          fail('加载失败：' + (err.message || '网络错误') + '。点下面「下载文件」用本地播放器看。');
         }
       })();
+
+      v.addEventListener('error', function(){
+        fail('解码失败：这个视频编码浏览器不支持，转成 H.264 再传。');
+      });
     })();
     </script>`;
   } else if (isTxt && row.kind !== "release" && row.kind !== "multipart") {
@@ -1512,8 +1525,12 @@ h1{font-size:1.35rem;margin:18px 0 6px;letter-spacing:-.02em;word-break:break-al
 .sub{margin:0 0 18px;color:#8a8a9e;font-size:.84rem}
 .card{background:#fff;border:1px solid #e8e8f0;border-radius:16px;overflow:hidden;box-shadow:0 4px 12px -2px rgba(16,16,40,.06)}
 .pv-wrap{position:relative;background:#000}
-.pv-loading{position:absolute;inset:0;display:grid;place-items:center;color:#fff;font-size:.84rem;padding:20px;text-align:center;background:rgba(0,0,0,.55);z-index:2}
+.pv-loading{position:absolute;inset:0;display:flex;flex-direction:column;align-items:center;justify-content:center;gap:12px;color:#fff;padding:24px;text-align:center;background:rgba(0,0,0,.72);z-index:2}
 .pv-loading.err{color:#fca5a5}
+.pv-bar{width:min(320px,70%);height:5px;border-radius:3px;background:rgba(255,255,255,.22);overflow:hidden}
+.pv-bar span{display:block;height:100%;width:0;background:#fff;transition:width .2s linear}
+.pv-text{margin:0;font-size:.88rem}
+.pv-hint{margin:0;font-size:.72rem;opacity:.6}
 .pv{display:block;width:100%;max-width:100%;height:auto;max-height:70vh;object-fit:contain;background:#000;margin:0}
 @media(max-width:560px){.pv{max-height:58vh}}
 pre.pv{padding:16px;font-size:.82rem;line-height:1.7;white-space:pre-wrap;word-break:break-word;max-height:70vh;overflow:auto;text-align:left}

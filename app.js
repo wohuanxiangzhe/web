@@ -2325,7 +2325,23 @@
       afm.addEventListener("click", (e) => { if (e.target === afm) afm.hidden = true; });
     }
     $("#btnReloadQuota").addEventListener("click", () => loadQuota());
+    // 手机端把导航挪到 body 下，fixed 定位不受任何祖先影响
     const adminNav = document.querySelector(".admin-nav");
+    function relocateNav() {
+      if (!adminNav) return;
+      const mobile = window.matchMedia("(max-width: 860px)").matches;
+      if (mobile) {
+        if (adminNav.parentElement !== document.body) document.body.appendChild(adminNav);
+      } else {
+        const layout = document.querySelector(".admin-layout");
+        if (layout && adminNav.parentElement !== layout) {
+          layout.insertBefore(adminNav, layout.firstChild);
+        }
+      }
+    }
+    relocateNav();
+    window.addEventListener("resize", relocateNav);
+
     if (adminNav) {
       adminNav.addEventListener("click", (e) => {
         const btn = e.target.closest("button[data-tab]");

@@ -349,7 +349,9 @@ async function fetchReleaseAsset(env, settings, assetId) {
 
 /* ---------- 人机验证（Turnstile） ---------- */
 
-const turnstileOn = (env) => Boolean(env.TURNSTILE_SITE_KEY && env.TURNSTILE_SECRET_KEY);
+const turnstileKey = (env) => String(env.TURNSTILE_SITE_KEY || "").trim();
+const turnstileSecret = (env) => String(env.TURNSTILE_SECRET_KEY || "").trim();
+const turnstileOn = (env) => Boolean(turnstileKey(env) && turnstileSecret(env));
 
 async function verifyTurnstile(env, token, ip) {
   try {
@@ -357,7 +359,7 @@ async function verifyTurnstile(env, token, ip) {
       method: "POST",
       headers: { "Content-Type": "application/json" },
       body: JSON.stringify({
-        secret: env.TURNSTILE_SECRET_KEY,
+        secret: turnstileSecret(env),
         response: token,
         remoteip: ip || undefined,
       }),
@@ -2033,7 +2035,7 @@ async function health(_request, env) {
     db: Boolean(env.DB),
     mail: mailEnabled(env),
     turnstile: turnstileOn(env),
-    turnstileKey: env.TURNSTILE_SITE_KEY || "",
+    turnstileKey: turnstileKey(env),
     time: new Date().toISOString(),
   });
 }

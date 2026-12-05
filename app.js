@@ -1253,6 +1253,82 @@
     }
   }
 
+  async function openTrash() {
+    const modal = $("#trashModal");
+    const list = $("#trashList");
+    modal.hidden = false;
+    list.textContent = "加载中…";
+
+    try {
+      const data = await api("trash");
+      const items = data.items || [];
+      $("#trashSub").textContent = items.length ? "共 " + items.length + " 项，30 天内可恢复" : "空的";
+      list.textContent = "";
+
+      if (!items.length) {
+        const empty = document.createElement("div");
+        empty.className = "state";
+        empty.style.padding = "26px 10px";
+        empty.textContent = "回收站是空的";
+        list.append(empty);
+        return;
+      }
+
+      items.forEach((it) => {
+        const row = document.createElement("div");
+        row.className = "trash-row";
+
+        const nm = document.createElement("div");
+        nm.className = "trash-name";
+        nm.textContent = it.name;
+        const sub = document.createElement("div");
+        sub.className = "trash-sub";
+        const when = it.deletedAt ? new Date(it.deletedAt).toLocaleString("zh-CN") : "";
+        sub.textContent = humanSize(it.size) + (when ? " · " + when : "");
+        nm.append(sub);
+
+        const acts = document.createElement("div");
+        acts.className = "trash-acts";
+
+        const restore = document.createElement("button");
+        restore.className = "btn btn-ghost btn-sm";
+        restore.type = "button";
+        restore.textContent = "恢复";
+        restore.addEventListener("click", async () => {
+          try {
+            await api("trash/restore", { method: "POST", body: { trashPath: it.trashPath } });
+            toast("已恢复");
+            openTrash();
+            loadFiles(pan.path);
+          } catch (err) {
+            toast(err.message || "恢复失败");
+          }
+        });
+
+        const purge = document.createElement("button");
+        purge.className = "btn btn-ghost btn-sm";
+        purge.type = "button";
+        purge.textContent = "彻底删除";
+        purge.addEventListener("click", async () => {
+          if (!window.confirm("彻底删除「" + it.name + "」？删了就没了。")) return;
+          try {
+            await api("trash/purge", { method: "POST", body: { trashPath: it.trashPath } });
+            toast("已彻底删除");
+            openTrash();
+          } catch (err) {
+            toast(err.message || "删除失败");
+          }
+        });
+
+        acts.append(restore, purge);
+        row.append(nm, acts);
+        list.append(row);
+      });
+    } catch (err) {
+      list.textContent = err.message || "读取失败";
+    }
+  }
+
   function initPrefs() {
     const modal = $("#prefsModal");
     if (!modal) return;
@@ -1389,6 +1465,23 @@
     if (mm) {
       $("#moveClose").addEventListener("click", () => { mm.hidden = true; });
       mm.addEventListener("click", (e) => { if (e.target === mm) mm.hidden = true; });
+    }
+
+    const tm = $("#trashModal");
+    if (tm) {
+      $("#btnTrash").addEventListener("click", openTrash);
+      $("#trashClose").addEventListener("click", () => { tm.hidden = true; });
+      tm.addEventListener("click", (e) => { if (e.target === tm) tm.hidden = true; });
+      $("#trashEmpty").addEventListener("click", async () => {
+        if (!window.confirm("清空回收站？里面的东西就找不回来了。")) return;
+        try {
+          const r = await api("trash/purge", { method: "POST", body: { all: true } });
+          toast("已清空 " + (r.deleted || 0) + " 项");
+          openTrash();
+        } catch (err) {
+          toast(err.message || "清空失败");
+        }
+      });
     }
 
     const sm = $("#sharesModal");

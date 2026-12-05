@@ -602,6 +602,14 @@
       v.src = inlineUrl(item);
       v.controls = true;
       v.playsInline = true;
+      v.preload = "metadata";
+      v.addEventListener("error", () => {
+        const hint = document.createElement("p");
+        hint.style.cssText = "color:#dc2626;font-size:.84rem;margin:10px 0 0;line-height:1.7";
+        hint.textContent =
+          "浏览器加载失败。可能是文件在上传时损坏，或者格式不被支持。点下载看看文件大小对不对——如果是 0 字节或者比原文件小很多，就是传坏了，删掉重传。";
+        box.append(hint);
+      });
       box.append(v);
     } else if (TXT_RE.test(item.name)) {
       box.textContent = "加载中…";

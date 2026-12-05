@@ -171,6 +171,18 @@
     }
   }
 
+  function loadTurnstileScript() {
+    if (window.turnstile) return Promise.resolve();
+    return new Promise((resolve) => {
+      const s = document.createElement("script");
+      s.src = "https://challenges.cloudflare.com/turnstile/v0/api.js?render=explicit";
+      s.async = true;
+      s.onload = () => resolve();
+      s.onerror = () => resolve();
+      document.head.append(s);
+    });
+  }
+
   function initAuth() {
     const form = $("#authForm");
     if (!form) return;
@@ -185,6 +197,9 @@
     const foot = $("#authFoot");
     let mode = new URLSearchParams(location.search).get("mode") === "register" ? "register" : "login";
     let mailOn = false;
+    let tsOn = false;
+    let tsKey = "";
+    let tsWidget = null;
 
     function setMode(next) {
       mode = next;
@@ -201,6 +216,12 @@
       const codeField = $("#codeField");
       if (emailField) emailField.hidden = !(isReg && mailOn);
       if (codeField) codeField.hidden = !(isReg && mailOn);
+
+      const tsField = $("#turnstileField");
+      if (tsField) {
+        tsField.hidden = !(isReg && tsOn);
+        if (isReg && tsOn) renderTurnstile();
+      }
       $("#password").autocomplete = isReg ? "new-password" : "current-password";
       foot.innerHTML = isReg
         ? '已经有账号了？<a href="#" id="switchLink" style="color:var(--brand);font-weight:600">去登录</a>'
@@ -244,6 +265,10 @@
           if (!$("#email").value.trim()) return showAlert("填一下邮箱");
           if (!$("#code").value.trim()) return showAlert("填一下验证码");
         }
+        if (tsOn) {
+          const tk = window.turnstile ? window.turnstile.getResponse(tsWidget || undefined) : "";
+          if (!tk) return showAlert("先完成人机验证");
+        }
       }
 
       submit.disabled = true;
@@ -258,6 +283,9 @@
             payload.email = $("#email").value.trim();
             payload.code = $("#code").value.trim();
           }
+          if (tsOn) {
+            payload.turnstile = window.turnstile ? window.turnstile.getResponse(tsWidget || undefined) : "";
+          }
         }
         await api(mode === "register" ? "register" : "login", { method: "POST", body: payload });
         location.href = "/pan.html";
@@ -267,6 +295,19 @@
         submit.textContent = label;
       }
     });
+
+    let tsRendered = false;
+    function renderTurnstile() {
+      if (tsRendered || !tsKey) return;
+      tsRendered = true;
+      loadTurnstileScript().then(() => {
+        if (!window.turnstile) return;
+        tsWidget = window.turnstile.render("#turnstileBox", {
+          sitekey: tsKey,
+          theme: "light",
+        });
+      });
+    }
 
     const sendBtn = $("#btnSendCode");
     if (sendBtn) {
@@ -299,6 +340,8 @@
     api("health")
       .then((d) => {
         mailOn = Boolean(d.mail);
+        tsOn = Boolean(d.turnstile);
+        tsKey = d.turnstileKey || "";
         setMode(mode);
       })
       .catch(() => {});

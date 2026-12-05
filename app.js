@@ -258,6 +258,76 @@
 
   /* ---------- 网盘 ---------- */
 
+  const selected = new Set();
+
+  function updateBulkBar() {
+    const bar = $("#bulkBar");
+    if (!bar) return;
+    bar.hidden = selected.size === 0;
+    $("#bulkCount").textContent = `已选 ${selected.size} 项`;
+  }
+
+  async function bulkShare() {
+    const items = pan.items.filter((it) => selected.has(it.path));
+    if (!items.length) return;
+    const code = await askInput("提取码（留空表示不需要）", "", "可选，最多 8 位");
+    if (code === null) return;
+
+    try {
+      const data = await api("share", {
+        method: "POST",
+        body: {
+          kind: "multi",
+          days: 7,
+          code: (code || "").trim(),
+          items: items.map((it) => ({
+            name: it.name,
+            path: it.path,
+            kind: it.kind || "repo",
+            asset_id: it.asset_id,
+            size: it.size,
+          })),
+        },
+      });
+      const link = location.origin + data.url;
+      const text = data.code ? `链接：${link}\n提取码：${data.code}` : link;
+      const ok = await copyText(text);
+      toast(ok ? "批量分享链接已复制" : "生成成功，复制失败");
+      selected.clear();
+      updateBulkBar();
+      loadFiles(pan.path);
+    } catch (err) {
+      toast(err.message || "批量分享失败");
+    }
+  }
+
+  async function bulkDelete() {
+    const items = pan.items.filter((it) => selected.has(it.path));
+    if (!items.length) return;
+    if (!window.confirm(`删除选中的 ${items.length} 项？删了就找不回来。`)) return;
+
+    let done = 0;
+    for (const it of items) {
+      try {
+        if (it.type === "dir") {
+          await api("rmdir", { method: "POST", body: { path: it.path } });
+        } else {
+          await api("delete", {
+            method: "POST",
+            body: { name: it.name, kind: it.kind || "repo", asset_id: it.asset_id, parts: it.parts },
+          });
+        }
+        done++;
+      } catch {
+        /* 跳过失败的 */
+      }
+    }
+    toast(`已删除 ${done} / ${items.length} 项`);
+    selected.clear();
+    updateBulkBar();
+    loadFiles(pan.path);
+  }
+
   const pan = {
     user: null,
     admin: false,
@@ -278,6 +348,13 @@
 
     $("#btnRefresh").addEventListener("click", () => loadFiles(pan.path));
     $("#btnMkdir").addEventListener("click", makeFolder);
+    $("#bulkShare").addEventListener("click", bulkShare);
+    $("#bulkDelete").addEventListener("click", bulkDelete);
+    $("#bulkClear").addEventListener("click", () => {
+      selected.clear();
+      updateBulkBar();
+      loadFiles(pan.path);
+    });
 
     const input = $("#fileInput");
     if (input) {
@@ -1197,6 +1274,8 @@
   }
 
   async function loadFiles(path) {
+    selected.clear();
+    updateBulkBar();
     pan.path = path || "";
     pan.loading = true;
     pan.error = null;
@@ -1278,6 +1357,17 @@
     const row = document.createElement("div");
     row.className = "row" + (isDir ? " dir" : "");
 
+    const cb = document.createElement("input");
+    cb.type = "checkbox";
+    cb.className = "sel";
+    cb.checked = selected.has(item.path);
+    cb.addEventListener("click", (e) => e.stopPropagation());
+    cb.addEventListener("change", () => {
+      if (cb.checked) selected.add(item.path);
+      else selected.delete(item.path);
+      updateBulkBar();
+    });
+
     const badge = document.createElement("div");
     badge.className = "badge";
     badge.textContent = isDir ? "DIR" : label;
@@ -1302,7 +1392,7 @@
     sub.className = "sub";
     sub.textContent = isDir ? "文件夹" : humanSize(item.size);
     meta.append(name, sub);
-    row.append(badge, meta);
+    row.append(cb, badge, meta);
 
     if (isDir) {
       const actions = document.createElement("div");

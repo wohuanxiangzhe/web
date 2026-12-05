@@ -616,9 +616,10 @@
     return file;
   }
 
-  function uploadOne(file, dir, onProgress) {
+  function uploadOne(file, dir, onProgress, job) {
     return new Promise((resolve, reject) => {
       const xhr = new XMLHttpRequest();
+      if (job) job.abort = () => { try { xhr.abort(); } catch {} reject(new Error("已取消")); };
       xhr.open("POST", "/api/upload");
       xhr.upload.onprogress = (e) => {
         if (e.lengthComputable) onProgress(e.loaded / e.total);
@@ -650,11 +651,12 @@
   }
 
 
-  function uploadChunked(file, dir, onProgress) {
+  function uploadChunked(file, dir, onProgress, job) {
     const total = Math.ceil(file.size / CHUNK_SIZE);
     return new Promise(async (resolve, reject) => {
       try {
         for (let i = 1; i <= total; i++) {
+          if (job && job.status === "canceled") throw new Error("已取消");
           const start = (i - 1) * CHUNK_SIZE;
           const end = Math.min(start + CHUNK_SIZE, file.size);
           const blob = file.slice(start, end);
@@ -722,65 +724,111 @@
     }
   }
 
-  async function uploadFiles(files) {
-    const alertBox = $("#uploadAlert");
-    alertBox.className = "alert";
-    const btn = $("#btnUpload");
+  const uploadQueue = [];
+  let activeUploads = 0;
+  const MAX_CONCURRENT = 2;
 
-    for (const raw of files) {
-      let file = raw;
+  function renderQueue() {
+    const box = $("#uploadQueue");
+    if (!box) return;
+    const jobs = uploadQueue.filter((j) => j.status !== "done");
+    box.hidden = jobs.length === 0;
+    box.textContent = "";
+
+    jobs.forEach((job) => {
+      const row = document.createElement("div");
+      row.className = "uq-item";
+
+      const nm = document.createElement("span");
+      nm.className = "uq-name";
+      nm.textContent = job.file.name;
+
+      const pct = document.createElement("span");
+      pct.className = "uq-pct";
+      pct.textContent = job.status === "waiting" ? "排队中" : Math.round(job.progress * 100) + "%";
+
+      const cancel = document.createElement("button");
+      cancel.className = "uq-cancel";
+      cancel.type = "button";
+      cancel.textContent = "×";
+      cancel.title = "取消";
+      cancel.addEventListener("click", () => {
+        job.status = "canceled";
+        if (job.abort) job.abort();
+        renderQueue();
+      });
+
+      const bar = document.createElement("div");
+      bar.className = "uq-bar";
+      const fill = document.createElement("span");
+      fill.style.width = Math.round(job.progress * 100) + "%";
+      bar.append(fill);
+
+      row.append(nm, pct, cancel, bar);
+      box.append(row);
+    });
+  }
+
+  function pumpQueue() {
+    while (activeUploads < MAX_CONCURRENT) {
+      const job = uploadQueue.find((j) => j.status === "waiting");
+      if (!job) break;
+      startUploadJob(job);
+    }
+  }
+
+  async function startUploadJob(job) {
+    job.status = "active";
+    activeUploads++;
+    renderQueue();
+
+    try {
+      let file = job.file;
       if (file.type.startsWith("image/")) {
         file = await compressImage(file, 8 * 1024 * 1024);
       }
 
       if (file.size > MAX_MULTIPART) {
-        alertBox.textContent = `${raw.name} 超过 ${Math.round(MAX_MULTIPART / 1048576)}MB，传不了`;
-        alertBox.className = "alert show error";
-        continue;
+        throw new Error("超过 " + Math.round(MAX_MULTIPART / 1048576) + "MB，传不了");
       }
 
-      btn.style.opacity = "0.6";
-      btn.style.pointerEvents = "none";
-      $("#uploadProgress").hidden = false;
-      $("#upName").textContent = `正在上传 ${raw.name}`;
-      $("#upBar").style.width = "0%";
-
-      try {
-        let res;
-        if (file.size > MAX_UPLOAD) {
-          res = await uploadChunked(file, pan.path, (ratio, i, total) => {
-            $("#upBar").style.width = Math.round(ratio * 100) + "%";
-            $("#upName").textContent = `正在上传 ${raw.name} · ${i}/${total} 片`;
-          });
-        } else {
-          res = await uploadOne(file, pan.path, (ratio) => {
-            $("#upBar").style.width = Math.round(ratio * 100) + "%";
-          });
-        }
-        $("#upBar").style.width = "100%";
-        toast(`${res.name} 上传完成${res.replaced ? "（已覆盖）" : ""}`);
-      } catch (err) {
-        alertBox.textContent = `${raw.name}：${err.message || "上传失败"}`;
-        alertBox.className = "alert show error";
-      } finally {
-        btn.style.opacity = "";
-        btn.style.pointerEvents = "";
-        setTimeout(() => { $("#uploadProgress").hidden = true; }, 400);
+      let res;
+      if (file.size > MAX_UPLOAD) {
+        res = await uploadChunked(file, job.dir, (ratio) => {
+          job.progress = ratio;
+          renderQueue();
+        }, job);
+      } else {
+        res = await uploadOne(file, job.dir, (ratio) => {
+          job.progress = ratio;
+          renderQueue();
+        }, job);
       }
+
+      job.status = "done";
+      job.progress = 1;
+      toast(res.name + " 上传完成");
+    } catch (err) {
+      if (job.status === "canceled") toast(job.file.name + " 已取消");
+      else toast(job.file.name + "：" + (err.message || "上传失败"));
+      job.status = "done";
+    } finally {
+      activeUploads--;
+      renderQueue();
+      loadFiles(pan.path);
+      pumpQueue();
     }
-    loadFiles(pan.path);
   }
 
-  const MEDIA_MIME = {
-    mp4: "video/mp4", m4v: "video/mp4", webm: "video/webm", mov: "video/quicktime",
-    mp3: "audio/mpeg", wav: "audio/wav", m4a: "audio/mp4", ogg: "audio/ogg",
-  };
-  const mediaMime = (name) => {
-    const e = name.split(".").pop().toLowerCase();
-    return MEDIA_MIME[e] || "video/mp4";
-  };
+  async function uploadFiles(files) {
+    for (const file of files) {
+      uploadQueue.push({ file, dir: pan.path, status: "waiting", progress: 0, abort: null });
+    }
+    renderQueue();
+    pumpQueue();
+  }
 
-  let previewBlobUrl = null;
+
   function releasePreviewBlob() {
     if (previewBlobUrl) {
       URL.revokeObjectURL(previewBlobUrl);
@@ -1363,11 +1411,12 @@
     });
   }
 
-  function uploadChunked(file, dir, onProgress) {
+  function uploadChunked(file, dir, onProgress, job) {
     const total = Math.ceil(file.size / CHUNK_SIZE);
     return new Promise(async (resolve, reject) => {
       try {
         for (let i = 1; i <= total; i++) {
+          if (job && job.status === "canceled") throw new Error("已取消");
           const start = (i - 1) * CHUNK_SIZE;
           const end = Math.min(start + CHUNK_SIZE, file.size);
           const blob = file.slice(start, end);

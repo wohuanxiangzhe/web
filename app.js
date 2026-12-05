@@ -196,7 +196,6 @@
     const alertBox = $("#alert");
     const foot = $("#authFoot");
     let mode = new URLSearchParams(location.search).get("mode") === "register" ? "register" : "login";
-    let mailOn = false;
     let tsOn = false;
     let tsKey = "";
     let tsWidget = null;
@@ -212,11 +211,6 @@
       confirmField.hidden = !isReg;
       const agreeField = $("#agreeField");
       if (agreeField) agreeField.hidden = !isReg;
-      const emailField = $("#emailField");
-      const codeField = $("#codeField");
-      if (emailField) emailField.hidden = !(isReg && mailOn);
-      if (codeField) codeField.hidden = !(isReg && mailOn);
-
       const tsField = $("#turnstileField");
       if (tsField) {
         tsField.hidden = !(isReg && tsOn);
@@ -261,10 +255,6 @@
       if (mode === "register") {
         const agree = $("#agree");
         if (agree && !agree.checked) return showAlert("请先勾选承诺");
-        if (mailOn) {
-          if (!$("#email").value.trim()) return showAlert("填一下邮箱");
-          if (!$("#code").value.trim()) return showAlert("填一下验证码");
-        }
         if (tsOn) {
           const tk = window.turnstile ? window.turnstile.getResponse(tsWidget || undefined) : "";
           if (!tk) return showAlert("先完成人机验证");
@@ -279,10 +269,6 @@
         const payload = { username, password };
         if (mode === "register") {
           payload.fingerprint = await getFingerprint();
-          if (mailOn) {
-            payload.email = $("#email").value.trim();
-            payload.code = $("#code").value.trim();
-          }
           if (tsOn) {
             payload.turnstile = window.turnstile ? window.turnstile.getResponse(tsWidget || undefined) : "";
           }
@@ -309,37 +295,8 @@
       });
     }
 
-    const sendBtn = $("#btnSendCode");
-    if (sendBtn) {
-      sendBtn.addEventListener("click", async () => {
-        const email = $("#email").value.trim();
-        if (!email) return showAlert("先填邮箱");
-        sendBtn.disabled = true;
-        sendBtn.textContent = "发送中…";
-        try {
-          await api("send-code", { method: "POST", body: { email } });
-          showAlert("验证码已发送，去邮箱看看", "ok");
-          let left = 60;
-          const timer = setInterval(() => {
-            left--;
-            sendBtn.textContent = left + " 秒";
-            if (left <= 0) {
-              clearInterval(timer);
-              sendBtn.disabled = false;
-              sendBtn.textContent = "发送";
-            }
-          }, 1000);
-        } catch (err) {
-          showAlert(err.message || "发送失败");
-          sendBtn.disabled = false;
-          sendBtn.textContent = "发送";
-        }
-      });
-    }
-
     api("health")
       .then((d) => {
-        mailOn = Boolean(d.mail);
         tsOn = Boolean(d.turnstile);
         tsKey = d.turnstileKey || "";
         setMode(mode);

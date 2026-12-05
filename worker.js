@@ -1432,7 +1432,7 @@ async function fileSharePage(env, settings, row) {
         if (!window.JSZip) {
           await new Promise(function(r){
             var sc = document.createElement('script');
-            sc.src = 'https://cdn.jsdelivr.net/npm/jszip@3.10.1/dist/jszip.min.js';
+            sc.src = '/jszip.min.js';
             sc.onload = r; sc.onerror = r;
             document.head.append(sc);
           });

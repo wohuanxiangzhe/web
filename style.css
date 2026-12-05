@@ -775,3 +775,32 @@ h1, h2, h3 { margin: 0; font-weight: 700; letter-spacing: -0.028em; line-height:
 }
 .bulk-bar #bulkCount { margin-right: auto; font-weight: 600; }
 .row .sel { flex: none; width: 18px; height: 18px; accent-color: var(--brand); cursor: pointer; }
+
+.pv-media-loading {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  justify-content: center;
+  gap: 12px;
+  min-height: 220px;
+  padding: 30px 20px;
+  border-radius: 12px;
+  background: #12121a;
+  color: #fff;
+}
+.pv-media-loading .pv-bar {
+  width: min(300px, 70%);
+  height: 5px;
+  border-radius: 3px;
+  background: rgba(255, 255, 255, 0.2);
+  overflow: hidden;
+}
+.pv-media-loading .pv-bar span {
+  display: block;
+  height: 100%;
+  width: 0;
+  background: #fff;
+  transition: width 0.2s linear;
+}
+.pv-media-loading .pv-text { margin: 0; font-size: 0.88rem; }
+.pv-media-loading .pv-hint { margin: 0; font-size: 0.72rem; opacity: 0.6; }

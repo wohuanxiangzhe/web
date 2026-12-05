@@ -865,6 +865,7 @@
   const SEVEN_RE = /\.7z$/i;
   const IMG_RE = /\.(png|jpe?g|gif|webp|svg|bmp|avif)$/i;
   const VID_RE = /\.(mp4|webm|mov|m4v)$/i;
+  const AUD_RE = /\.(mp3|wav|m4a|ogg|flac|aac|opus)$/i;
   const TXT_RE = /\.(txt|md|json|js|css|html|htm|xml|csv|log|yml|yaml|ini|conf|sh|py|ts)$/i;
 
   function cdnUrl(item) {
@@ -1228,6 +1229,37 @@
       player.addEventListener("touchstart", showCtrl, { passive: true });
     } else if (ARCHIVE_RE.test(item.name)) {
       await openArchive(item, box);
+    } else if (AUD_RE.test(item.name)) {
+      const wrap = document.createElement("div");
+      wrap.className = "audio-box";
+      wrap.innerHTML =
+        '<div class="ap-icon">♪</div>' +
+        '<div class="ap-info">' +
+          '<div class="ap-name"></div>' +
+          '<div class="ap-loading">正在加载音频…</div>' +
+        '</div>';
+      wrap.querySelector(".ap-name").textContent = item.name;
+      box.textContent = "";
+      box.append(wrap);
+
+      try {
+        let res = await fetch(inlineUrl(item)).catch(() => null);
+        if ((!res || !res.ok) && item.kind !== "release") {
+          res = await fetch(proxyUrl(item, true));
+        }
+        if (!res || !res.ok) throw new Error("HTTP " + (res ? res.status : "0"));
+
+        const blob = await res.blob();
+        const audio = document.createElement("audio");
+        audio.controls = true;
+        audio.preload = "metadata";
+        audio.src = URL.createObjectURL(new Blob([blob], { type: mediaMime(item.name) }));
+        wrap.querySelector(".ap-loading").remove();
+        wrap.querySelector(".ap-info").append(audio);
+        audio.play().catch(() => {});
+      } catch (err) {
+        wrap.querySelector(".ap-loading").textContent = "加载失败：" + (err.message || "网络错误");
+      }
     } else if (TXT_RE.test(item.name)) {
       box.textContent = "加载中…";
       try {

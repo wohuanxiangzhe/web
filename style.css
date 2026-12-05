@@ -1043,3 +1043,28 @@ h1, h2, h3 { margin: 0; font-weight: 700; letter-spacing: -0.028em; line-height:
   max-height: 50vh;
   overflow: auto;
 }
+
+/* ---------- 排序下拉 ---------- */
+
+.sort-sel {
+  flex: none;
+  padding: 9px 12px;
+  border: 1px solid var(--line-2);
+  border-radius: 12px;
+  background: var(--surface);
+  color: var(--ink-2);
+  font: inherit;
+  font-size: 0.82rem;
+  cursor: pointer;
+  outline: none;
+  box-shadow: var(--shadow-sm);
+}
+
+.sort-sel:focus { border-color: var(--brand); }
+
+#panState.dragging {
+  outline: 2px dashed var(--brand);
+  outline-offset: 6px;
+  border-radius: var(--radius);
+  background: rgba(99, 102, 241, 0.04);
+}

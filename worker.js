@@ -2,6 +2,9 @@
 // /api/* 走后端，其余请求交给静态资源（env.ASSETS）
 
 const SESSION_COOKIE = "hx_session";
+// 旧域名访问时自动跳到新域名，旧分享链接不会失效
+const LEGACY_HOSTS = ["winterplum.cc.cd"];
+const CANONICAL_HOST = "winterplum.dpdns.org";
 const SESSION_SECONDS = 30 * 24 * 3600;
 // Workers 免费计划单次 CPU 只有 10ms，PBKDF2 迭代不能开太高。
 const PBKDF2_ITERATIONS = 10000;
@@ -2060,7 +2063,16 @@ async function handleApi(request, env) {
 
 export default {
   async fetch(request, env) {
-    const { pathname } = new URL(request.url);
+    const parsed = new URL(request.url);
+
+    if (LEGACY_HOSTS.includes(parsed.hostname)) {
+      return Response.redirect(
+        `https://${CANONICAL_HOST}${parsed.pathname}${parsed.search}`,
+        301
+      );
+    }
+
+    const { pathname } = parsed;
     if (pathname === "/api" || pathname.startsWith("/api/") || pathname.startsWith("/s/")) {
       return handleApi(request, env);
     }

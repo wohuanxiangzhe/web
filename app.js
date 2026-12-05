@@ -264,6 +264,7 @@
     });
 
     initModals();
+    initPrefs();
     boot();
   }
 
@@ -626,6 +627,23 @@
     }
   }
 
+  function initPrefs() {
+    const modal = $("#prefsModal");
+    if (!modal) return;
+    const chk = $("#prefReleaseWarn");
+
+    $("#btnPrefs").addEventListener("click", () => {
+      chk.checked = !prefs.get().hideReleaseRenameWarn;
+      modal.hidden = false;
+    });
+    $("#prefsClose").addEventListener("click", () => { modal.hidden = true; });
+    modal.addEventListener("click", (e) => { if (e.target === modal) modal.hidden = true; });
+    chk.addEventListener("change", () => {
+      prefs.set({ hideReleaseRenameWarn: !chk.checked });
+      toast(chk.checked ? "已开启提示" : "已关闭提示");
+    });
+  }
+
   function initModals() {
     const pv = $("#previewModal");
     const sh = $("#shareModal");
@@ -796,7 +814,23 @@
     }
   }
 
+  const prefs = {
+    get() {
+      try { return JSON.parse(localStorage.getItem("pan.prefs") || "{}"); } catch { return {}; }
+    },
+    set(patch) {
+      const cur = prefs.get();
+      localStorage.setItem("pan.prefs", JSON.stringify({ ...cur, ...patch }));
+    },
+  };
+
   async function renameItem(item) {
+    if (item.kind === "release") {
+      if (!prefs.get().hideReleaseRenameWarn) {
+        window.alert("这个文件存在 GitHub Releases 里，不支持改名。\n只能删了重新上传。\n\n（设置里可以关掉这个提示）");
+      }
+      return;
+    }
     const next = window.prompt("新的名字", item.name);
     if (!next || !next.trim() || next.trim() === item.name) return;
     try {

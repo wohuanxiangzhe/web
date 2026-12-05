@@ -211,6 +211,9 @@
       confirmField.hidden = !isReg;
       const agreeField = $("#agreeField");
       if (agreeField) agreeField.hidden = !isReg;
+      const qqField = $("#qqField");
+      if (qqField) qqField.hidden = !isReg;
+
       const tsField = $("#turnstileField");
       if (tsField) {
         tsField.hidden = !(isReg && tsOn);
@@ -269,6 +272,7 @@
         const payload = { username, password };
         if (mode === "register") {
           payload.fingerprint = await getFingerprint();
+          if ($("#qq")) payload.qq = $("#qq").value.trim();
           if (tsOn) {
             payload.turnstile = window.turnstile ? window.turnstile.getResponse(tsWidget || undefined) : "";
           }
@@ -681,7 +685,23 @@
     const total = Math.ceil(file.size / CHUNK_SIZE);
     return new Promise(async (resolve, reject) => {
       try {
+        // 断点续传：站长开通后才查已传分片
+        let done = new Set();
+        if (pan.user && pan.user.resume) {
+          try {
+            const r = await api("parts?name=" + encodeURIComponent(file.name));
+            done = new Set(r.parts || []);
+            if (done.size) toast(`已传 ${done.size} 片，接着传`);
+          } catch {
+            /* 没开通或查询失败就当全新上传 */
+          }
+        }
+
         for (let i = 1; i <= total; i++) {
+          if (done.has(i)) {
+            onProgress(i / total);
+            continue;
+          }
           if (job && job.status === "canceled") throw new Error("已取消");
           const start = (i - 1) * CHUNK_SIZE;
           const end = Math.min(start + CHUNK_SIZE, file.size);
@@ -1572,7 +1592,23 @@
     const total = Math.ceil(file.size / CHUNK_SIZE);
     return new Promise(async (resolve, reject) => {
       try {
+        // 断点续传：站长开通后才查已传分片
+        let done = new Set();
+        if (pan.user && pan.user.resume) {
+          try {
+            const r = await api("parts?name=" + encodeURIComponent(file.name));
+            done = new Set(r.parts || []);
+            if (done.size) toast(`已传 ${done.size} 片，接着传`);
+          } catch {
+            /* 没开通或查询失败就当全新上传 */
+          }
+        }
+
         for (let i = 1; i <= total; i++) {
+          if (done.has(i)) {
+            onProgress(i / total);
+            continue;
+          }
           if (job && job.status === "canceled") throw new Error("已取消");
           const start = (i - 1) * CHUNK_SIZE;
           const end = Math.min(start + CHUNK_SIZE, file.size);
@@ -2262,6 +2298,22 @@
       afm.addEventListener("click", (e) => { if (e.target === afm) afm.hidden = true; });
     }
     $("#btnReloadQuota").addEventListener("click", () => loadQuota());
+    const resumeAll = $("#btnResumeAll");
+    if (resumeAll) {
+      resumeAll.addEventListener("click", async () => {
+        if (!window.confirm("给所有用户开通断点续传？")) return;
+        try {
+          const data = await api("admin/users");
+          const ids = (data.users || []).map((u) => u.id);
+          await api("admin/resume", { method: "POST", body: { ids, enable: true } });
+          toast("已开通 " + ids.length + " 个账号");
+          loadUsers();
+        } catch (err) {
+          toast(err.message || "操作失败");
+        }
+      });
+    }
+
     const reloadAct = $("#btnReloadActivity");
     if (reloadAct) reloadAct.addEventListener("click", () => loadActivity());
     $("#btnQuotaDefault").addEventListener("click", async () => {
@@ -2549,10 +2601,13 @@
       const lastMs = u.last_seen ? new Date(u.last_seen).getTime() : 0;
       const online = lastMs && Date.now() - lastMs < 5 * 60 * 1000;
       const ipText = u.ip ? " · " + u.ip : "";
+      const qqText = u.qq ? " · QQ " + u.qq : "";
       sub.textContent =
         (u.role === "admin" ? "管理员" : "普通用户") +
         (when ? " · 注册 " + when : "") +
         ipText +
+        qqText +
+        (Number(u.resume_enabled) === 1 ? " · 续传已开" : "") +
         (online ? " · 在线" : lastMs ? " · " + new Date(lastMs).toLocaleString("zh-CN") : " · 未登录过");
 
       if (online) {
@@ -2640,7 +2695,22 @@
       files.textContent = "看文件";
       files.addEventListener("click", () => openAdminFiles(u));
 
-      actions.append(pw, files, ban, banIp, del);
+      const resume = document.createElement("button");
+      resume.className = "btn btn-ghost btn-sm";
+      resume.type = "button";
+      resume.textContent = Number(u.resume_enabled) === 1 ? "关续传" : "开续传";
+      resume.addEventListener("click", async () => {
+        const enable = Number(u.resume_enabled) !== 1;
+        try {
+          await api("admin/resume", { method: "POST", body: { id: u.id, enable } });
+          toast(enable ? "已开通断点续传" : "已关闭");
+          loadUsers();
+        } catch (err) {
+          toast(err.message || "操作失败");
+        }
+      });
+
+      actions.append(pw, files, resume, ban, banIp, del);
       row.append(meta, role, actions);
       box.append(row);
     });

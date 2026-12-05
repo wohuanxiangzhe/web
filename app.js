@@ -413,8 +413,33 @@
         renderFiles();
       });
     }
-    const sortSel = $("#sortSel");
-    if (sortSel) sortSel.addEventListener("change", () => renderFiles());
+    const sortBtn = $("#sortBtn");
+    const sortMenu = $("#sortMenu");
+    if (sortBtn && sortMenu) {
+      const LABELS = { name: "名称", size: "大小", new: "倒序" };
+      const applySort = (v) => {
+        localStorage.setItem("pan.sort", v);
+        sortBtn.innerHTML = (LABELS[v] || "名称") + ' <span class="caret">▾</span>';
+        [...sortMenu.children].forEach((b) => b.classList.toggle("on", b.dataset.v === v));
+        renderFiles();
+      };
+
+      applySort(localStorage.getItem("pan.sort") || "name");
+
+      sortBtn.addEventListener("click", (e) => {
+        e.stopPropagation();
+        sortMenu.hidden = !sortMenu.hidden;
+      });
+
+      sortMenu.addEventListener("click", (e) => {
+        const btn = e.target.closest("button[data-v]");
+        if (!btn) return;
+        applySort(btn.dataset.v);
+        sortMenu.hidden = true;
+      });
+
+      document.addEventListener("click", () => { sortMenu.hidden = true; });
+    }
     $("#btnMkdir").addEventListener("click", makeFolder);
     $("#bulkShare").addEventListener("click", bulkShare);
     $("#bulkDelete").addEventListener("click", bulkDelete);
@@ -1860,7 +1885,7 @@
     }
 
     const q = ($("#q").value || "").trim().toLowerCase();
-    const sortBy = ($("#sortSel") && $("#sortSel").value) || "name";
+    const sortBy = localStorage.getItem("pan.sort") || "name";
 
     const items = pan.items
       .filter((it) => !q || it.name.toLowerCase().includes(q))

@@ -323,6 +323,8 @@
     if (!items.length) return;
     const code = await askInput("提取码（留空表示不需要）", "", "可选，最多 8 位");
     if (code === null) return;
+    const note = await askInput("备注（留空表示不需要）", "", "比如：给朋友的资料");
+    if (note === null) return;
 
     try {
       const data = await api("share", {
@@ -331,6 +333,7 @@
           kind: "multi",
           days: 7,
           code: (code || "").trim(),
+          note: (note || "").trim(),
           items: items.map((it) => ({
             name: it.name,
             path: it.path,
@@ -1064,6 +1067,8 @@
     shareItem = item;
     $("#shareTitle").textContent = item.type === "dir" ? "分享文件夹" : "分享文件";
     $("#shareName").textContent = item.name;
+    if ($("#shareNote")) $("#shareNote").value = "";
+    if ($("#shareCode")) $("#shareCode").value = "";
     $("#shareModal").hidden = false;
   }
 
@@ -1071,10 +1076,11 @@
     const item = shareItem;
     if (!item) return;
     const code = ($("#shareCode").value || "").trim();
+    const note = ($("#shareNote") ? $("#shareNote").value : "").trim();
     const body =
       item.type === "dir"
-        ? { kind: "folder", dir: item.path, days, code }
-        : { name: item.name, kind: item.kind || "repo", asset_id: item.asset_id, size: item.size, days, code };
+        ? { kind: "folder", dir: item.path, days, code, note }
+        : { name: item.name, kind: item.kind || "repo", asset_id: item.asset_id, size: item.size, days, code, note };
 
     try {
       const data = await api("share", { method: "POST", body });

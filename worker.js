@@ -1423,35 +1423,70 @@ async function fileSharePage(env, settings, row) {
   if (isImg) {
     preview = `<img class="pv" src="?raw=1" alt="">`;
   } else if (isVid) {
-    preview = `<div class="pv-wrap">
-      <video class="pv" id="pvVideo" controls playsinline preload="metadata"></video>
-      <div class="pv-loading" id="pvLoading">
-        <div class="pv-bar"><span id="pvBar"></span></div>
-        <p class="pv-text" id="pvText">正在加载视频 0%</p>
-        <p class="pv-hint">加载完会自动播放，别关页面</p>
+    preview = `<div class="player" id="player">
+      <video id="pvVideo" playsinline preload="metadata"></video>
+      <div class="p-loading" id="pvLoading">
+        <div class="p-bar"><span id="pvBar"></span></div>
+        <p class="p-text" id="pvText">正在加载视频 0%</p>
+        <p class="p-hint">加载完自动播放，别关页面</p>
+      </div>
+      <button class="p-big" id="pBig" type="button" aria-label="播放">
+        <svg viewBox="0 0 24 24" fill="currentColor"><path d="M8 5v14l11-7z"/></svg>
+      </button>
+      <div class="p-ctrl" id="pCtrl">
+        <button class="p-btn" id="pPlay" type="button" aria-label="播放">
+          <svg viewBox="0 0 24 24" fill="currentColor" id="pPlayIcon"><path d="M8 5v14l11-7z"/></svg>
+        </button>
+        <div class="p-track" id="pTrack"><span id="pFill"></span><i id="pDot"></i></div>
+        <span class="p-time" id="pTime">0:00 / 0:00</span>
+        <button class="p-btn" id="pFull" type="button" aria-label="全屏">
+          <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M8 3H5a2 2 0 0 0-2 2v3M16 3h3a2 2 0 0 1 2 2v3M8 21H5a2 2 0 0 1-2-2v-3M16 21h3a2 2 0 0 0 2-2v-3"/></svg>
+        </button>
       </div>
     </div>
     <script>
     (function(){
       var v = document.getElementById('pvVideo');
-      var l = document.getElementById('pvLoading');
+      var box = document.getElementById('player');
+      var load = document.getElementById('pvLoading');
       var bar = document.getElementById('pvBar');
       var txt = document.getElementById('pvText');
-      if (!v) return;
+      var big = document.getElementById('pBig');
+      var ctrl = document.getElementById('pCtrl');
+      var play = document.getElementById('pPlay');
+      var icon = document.getElementById('pPlayIcon');
+      var track = document.getElementById('pTrack');
+      var fill = document.getElementById('pFill');
+      var dot = document.getElementById('pDot');
+      var time = document.getElementById('pTime');
+      var full = document.getElementById('pFull');
+
+      var ICON_PLAY = 'M8 5v14l11-7z';
+      var ICON_PAUSE = 'M6 5h4v14H6zM14 5h4v14h-4z';
+
+      function fmt(t){
+        if (!isFinite(t)) t = 0;
+        var m = Math.floor(t / 60);
+        var sec = Math.floor(t % 60);
+        return m + ':' + (sec < 10 ? '0' : '') + sec;
+      }
+
+      function setPlayIcon(playing){
+        icon.innerHTML = '<path d="' + (playing ? ICON_PAUSE : ICON_PLAY) + '"/>';
+        big.style.display = playing ? 'none' : 'grid';
+      }
 
       function fail(msg){
-        if (!l) return;
-        l.style.display = 'flex';
-        l.className = 'pv-loading err';
-        if (txt) txt.textContent = msg;
-        if (bar) bar.parentNode.style.display = 'none';
+        load.style.display = 'flex';
+        load.className = 'p-loading err';
+        txt.textContent = msg;
+        bar.parentNode.style.display = 'none';
       }
 
       (async function(){
         try {
           var res = await fetch('?raw=1');
           if (!res.ok) throw new Error('HTTP ' + res.status);
-
           var total = Number(res.headers.get('content-length')) || 0;
           var chunks = [];
           var loaded = 0;
@@ -1464,29 +1499,65 @@ async function fileSharePage(env, settings, row) {
               chunks.push(r.value);
               loaded += r.value.length;
               var pct = total ? Math.round(loaded / total * 100) : 0;
-              if (bar && total) bar.style.width = pct + '%';
-              if (txt) {
-                txt.textContent = total
-                  ? '正在加载视频 ' + pct + '%'
-                  : '已加载 ' + (loaded / 1048576).toFixed(1) + ' MB';
-              }
+              if (total) bar.style.width = pct + '%';
+              txt.textContent = total ? '正在加载视频 ' + pct + '%' : '已加载 ' + (loaded / 1048576).toFixed(1) + ' MB';
             }
-            v.src = URL.createObjectURL(new Blob(chunks, { type: 'video/mp4' }));
           } else {
-            var buf = await res.arrayBuffer();
-            v.src = URL.createObjectURL(new Blob([buf], { type: 'video/mp4' }));
+            chunks.push(await res.arrayBuffer());
           }
 
-          if (l) l.style.display = 'none';
+          v.src = URL.createObjectURL(new Blob(chunks, { type: 'video/mp4' }));
+          load.style.display = 'none';
           v.play().catch(function(){});
-        } catch (err) {
-          fail('加载失败：' + (err.message || '网络错误') + '。点下面「下载文件」用本地播放器看。');
+        } catch (e) {
+          fail('加载失败：' + (e.message || '网络错误') + '。点下面「下载文件」用本地播放器看。');
         }
       })();
 
+      v.addEventListener('play', function(){ setPlayIcon(true); });
+      v.addEventListener('pause', function(){ setPlayIcon(false); });
+      v.addEventListener('ended', function(){ setPlayIcon(false); });
+      v.addEventListener('timeupdate', function(){
+        var d = v.duration || 0;
+        var p = d ? (v.currentTime / d) * 100 : 0;
+        fill.style.width = p + '%';
+        dot.style.left = p + '%';
+        time.textContent = fmt(v.currentTime) + ' / ' + fmt(d);
+      });
       v.addEventListener('error', function(){
         fail('解码失败：这个视频编码浏览器不支持，转成 H.264 再传。');
       });
+
+      function toggle(){
+        if (v.paused) v.play().catch(function(){}); else v.pause();
+      }
+      big.addEventListener('click', toggle);
+      play.addEventListener('click', toggle);
+      v.addEventListener('click', toggle);
+
+      track.addEventListener('click', function(e){
+        var r = track.getBoundingClientRect();
+        var ratio = Math.min(1, Math.max(0, (e.clientX - r.left) / r.width));
+        if (v.duration) v.currentTime = ratio * v.duration;
+      });
+
+      full.addEventListener('click', function(){
+        if (document.fullscreenElement) document.exitFullscreen();
+        else if (box.requestFullscreen) box.requestFullscreen();
+        else if (v.webkitEnterFullscreen) v.webkitEnterFullscreen();
+      });
+
+      var hideTimer = null;
+      function showCtrl(){
+        ctrl.classList.add('on');
+        clearTimeout(hideTimer);
+        hideTimer = setTimeout(function(){
+          if (!v.paused) ctrl.classList.remove('on');
+        }, 2600);
+      }
+      box.addEventListener('mousemove', showCtrl);
+      box.addEventListener('touchstart', showCtrl, { passive: true });
+      showCtrl();
     })();
     </script>`;
   } else if (isTxt && row.kind !== "release" && row.kind !== "multipart") {
@@ -1524,15 +1595,33 @@ body::before{content:"";position:fixed;inset:-30% -20% auto -20%;height:80vh;poi
 h1{font-size:1.35rem;margin:18px 0 6px;letter-spacing:-.02em;word-break:break-all}
 .sub{margin:0 0 18px;color:#8a8a9e;font-size:.84rem}
 .card{background:#fff;border:1px solid #e8e8f0;border-radius:16px;overflow:hidden;box-shadow:0 4px 12px -2px rgba(16,16,40,.06)}
-.pv-wrap{position:relative;background:#000}
-.pv-loading{position:absolute;inset:0;display:flex;flex-direction:column;align-items:center;justify-content:center;gap:12px;color:#fff;padding:24px;text-align:center;background:rgba(0,0,0,.72);z-index:2}
-.pv-loading.err{color:#fca5a5}
-.pv-bar{width:min(320px,70%);height:5px;border-radius:3px;background:rgba(255,255,255,.22);overflow:hidden}
-.pv-bar span{display:block;height:100%;width:0;background:#fff;transition:width .2s linear}
-.pv-text{margin:0;font-size:.88rem}
-.pv-hint{margin:0;font-size:.72rem;opacity:.6}
-.pv{display:block;width:100%;max-width:100%;height:auto;max-height:70vh;object-fit:contain;background:#000;margin:0}
-@media(max-width:560px){.pv{max-height:58vh}}
+.player{position:relative;background:#000;overflow:hidden;user-select:none}
+.player video{display:block;width:100%;max-width:100%;height:auto;max-height:70vh;object-fit:contain;background:#000}
+@media(max-width:560px){.player video{max-height:58vh}}
+
+.p-big{position:absolute;left:50%;top:50%;transform:translate(-50%,-50%);width:64px;height:64px;border-radius:50%;border:0;background:rgba(255,255,255,.92);color:#111;display:grid;place-items:center;cursor:pointer;box-shadow:0 8px 30px rgba(0,0,0,.4);transition:transform .2s,opacity .2s;z-index:3}
+.p-big:hover{transform:translate(-50%,-50%) scale(1.06)}
+.p-big svg{width:26px;height:26px;margin-left:3px}
+
+.p-ctrl{position:absolute;left:0;right:0;bottom:0;display:flex;align-items:center;gap:10px;padding:10px 12px 12px;background:linear-gradient(to top,rgba(0,0,0,.82),rgba(0,0,0,0));opacity:0;transition:opacity .25s;z-index:4}
+.p-ctrl.on{opacity:1}
+.p-btn{flex:none;width:32px;height:32px;border:0;border-radius:8px;background:transparent;color:#fff;display:grid;place-items:center;cursor:pointer;opacity:.9}
+.p-btn:hover{opacity:1;background:rgba(255,255,255,.14)}
+.p-btn svg{width:17px;height:17px}
+
+.p-track{position:relative;flex:1;height:22px;display:flex;align-items:center;cursor:pointer}
+.p-track::before{content:"";position:absolute;left:0;right:0;height:4px;border-radius:2px;background:rgba(255,255,255,.24)}
+.p-track span{position:absolute;left:0;height:4px;width:0;border-radius:2px;background:linear-gradient(90deg,#818cf8,#22d3ee)}
+.p-track i{position:absolute;left:0;width:11px;height:11px;border-radius:50%;background:#fff;transform:translateX(-50%);box-shadow:0 0 0 3px rgba(255,255,255,.2);transition:left .1s linear}
+
+.p-time{flex:none;font-size:.74rem;color:rgba(255,255,255,.85);font-variant-numeric:tabular-nums;letter-spacing:.02em}
+
+.p-loading{position:absolute;inset:0;display:flex;flex-direction:column;align-items:center;justify-content:center;gap:12px;color:#fff;padding:24px;text-align:center;background:rgba(0,0,0,.82);z-index:5}
+.p-loading.err{color:#fca5a5}
+.p-bar{width:min(320px,70%);height:5px;border-radius:3px;background:rgba(255,255,255,.22);overflow:hidden}
+.p-bar span{display:block;height:100%;width:0;background:linear-gradient(90deg,#818cf8,#22d3ee);transition:width .2s linear}
+.p-text{margin:0;font-size:.88rem}
+.p-hint{margin:0;font-size:.72rem;opacity:.6}
 pre.pv{padding:16px;font-size:.82rem;line-height:1.7;white-space:pre-wrap;word-break:break-word;max-height:70vh;overflow:auto;text-align:left}
 .actions{padding:16px;display:flex;gap:10px}
 .btn{flex:1;display:flex;align-items:center;justify-content:center;gap:8px;padding:13px;border-radius:12px;text-decoration:none;font-size:.92rem;font-weight:600}

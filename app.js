@@ -2442,6 +2442,32 @@
     $("#statUsers").textContent = data.users;
     $("#statAdmins").textContent = data.admins;
     $("#statRepo").textContent = data.repo ? data.repo.owner + " / " + data.repo.name : "还没设置";
+
+    const fmt = (bytes) => {
+      if (!bytes) return "0 B";
+      const u = ["B", "KB", "MB", "GB"];
+      let n = bytes;
+      let i = 0;
+      while (n >= 1024 && i < u.length - 1) {
+        n /= 1024;
+        i++;
+      }
+      return (i === 0 ? n : n.toFixed(n < 10 ? 1 : 0)) + " " + u[i];
+    };
+
+    const usage = data.usage || {};
+    const main = usage.main || { bytes: 0, releases: 0, releaseFiles: 0 };
+    const mainPct = Math.min(100, Math.round((main.bytes / (1024 * 1024 * 1024)) * 100));
+    $("#statMainRepo").textContent = fmt(main.bytes) + " / 1 GB · " + mainPct + "%";
+
+    if (usage.backup) {
+      const bPct = Math.min(100, Math.round((usage.backup.bytes / (1024 * 1024 * 1024)) * 100));
+      $("#statBackupRepo").textContent = fmt(usage.backup.bytes) + " / 1 GB · " + bPct + "%";
+    } else {
+      $("#statBackupRepo").textContent = "未配置";
+    }
+
+    $("#statReleases").textContent = fmt(main.releases) + " · " + (main.releaseFiles || 0) + " 个";
     if (data.repo) {
       $("#repoOwner").value = data.repo.owner;
       $("#repoName").value = data.repo.name;

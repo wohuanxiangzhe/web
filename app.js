@@ -788,21 +788,67 @@
       img.alt = item.name;
       box.append(img);
     } else if (VID_RE.test(item.name)) {
-      const wrap = document.createElement("div");
-      wrap.className = "pv-media-loading";
-      const barBox = document.createElement("div");
-      barBox.className = "pv-bar";
-      const fill = document.createElement("span");
-      barBox.append(fill);
-      const txt = document.createElement("p");
-      txt.className = "pv-text";
-      txt.textContent = "正在加载视频 0%";
-      const hint = document.createElement("p");
-      hint.className = "pv-hint";
-      hint.textContent = "加载完自动播放";
-      wrap.append(barBox, txt, hint);
+      const player = document.createElement("div");
+      player.className = "player";
+      player.innerHTML =
+        '<video id="pvVideo" playsinline></video>' +
+        '<div class="p-loading" id="pvLoading">' +
+          '<div class="p-bar"><span id="pvBar"></span></div>' +
+          '<p class="p-text" id="pvText">正在加载视频 0%</p>' +
+          '<p class="p-hint">加载完自动播放</p>' +
+        '</div>' +
+        '<button class="p-big" id="pBig" type="button" aria-label="播放">' +
+          '<svg viewBox="0 0 24 24" fill="currentColor"><path d="M8 5v14l11-7z"/></svg>' +
+        '</button>' +
+        '<div class="p-ctrl on" id="pCtrl">' +
+          '<button class="p-btn" id="pPlay" type="button" aria-label="播放">' +
+            '<svg viewBox="0 0 24 24" fill="currentColor" id="pPlayIcon"><path d="M8 5v14l11-7z"/></svg>' +
+          '</button>' +
+          '<div class="p-track" id="pTrack"><span id="pFill"></span><i id="pDot"></i></div>' +
+          '<span class="p-time" id="pTime">0:00 / 0:00</span>' +
+          '<button class="p-btn" id="pFull" type="button" aria-label="全屏">' +
+            '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M8 3H5a2 2 0 0 0-2 2v3M16 3h3a2 2 0 0 1 2 2v3M8 21H5a2 2 0 0 1-2-2v-3M16 21h3a2 2 0 0 0 2-2v-3"/></svg>' +
+          '</button>' +
+        '</div>';
+
       box.textContent = "";
-      box.append(wrap);
+      box.append(player);
+
+      const v = player.querySelector("#pvVideo");
+      const loadBox = player.querySelector("#pvLoading");
+      const bar = player.querySelector("#pvBar");
+      const txt = player.querySelector("#pvText");
+      const big = player.querySelector("#pBig");
+      const ctrl = player.querySelector("#pCtrl");
+      const playBtn = player.querySelector("#pPlay");
+      const icon = player.querySelector("#pPlayIcon");
+      const track = player.querySelector("#pTrack");
+      const fill = player.querySelector("#pFill");
+      const dot = player.querySelector("#pDot");
+      const timeEl = player.querySelector("#pTime");
+      const fullBtn = player.querySelector("#pFull");
+
+      const ICON_PLAY = "M8 5v14l11-7z";
+      const ICON_PAUSE = "M6 5h4v14H6zM14 5h4v14h-4z";
+
+      const fmt = (t) => {
+        if (!isFinite(t)) t = 0;
+        const m = Math.floor(t / 60);
+        const s2 = Math.floor(t % 60);
+        return m + ":" + (s2 < 10 ? "0" : "") + s2;
+      };
+
+      const setIcon = (playing) => {
+        icon.innerHTML = '<path d="' + (playing ? ICON_PAUSE : ICON_PLAY) + '"/>';
+        big.style.display = playing ? "none" : "grid";
+      };
+
+      const fail = (msg) => {
+        loadBox.style.display = "flex";
+        loadBox.className = "p-loading err";
+        txt.textContent = msg;
+        bar.parentNode.style.display = "none";
+      };
 
       try {
         const res = await fetch(inlineUrl(item));
@@ -820,7 +866,7 @@
             chunks.push(r.value);
             loaded += r.value.length;
             const pct = total ? Math.round((loaded / total) * 100) : 0;
-            if (total) fill.style.width = pct + "%";
+            if (total) bar.style.width = pct + "%";
             txt.textContent = total
               ? "正在加载视频 " + pct + "%"
               : "已加载 " + (loaded / 1048576).toFixed(1) + " MB";
@@ -831,20 +877,55 @@
 
         releasePreviewBlob();
         previewBlobUrl = URL.createObjectURL(new Blob(chunks, { type: mediaMime(item.name) }));
-
-        const v = document.createElement("video");
         v.src = previewBlobUrl;
-        v.controls = true;
-        v.playsInline = true;
-        v.addEventListener("error", () => {
-          box.textContent = "解码失败：这个视频编码浏览器不支持（HEVC/H.265 常见），转成 H.264 再传。";
-        });
-        box.textContent = "";
-        box.append(v);
+        loadBox.style.display = "none";
         v.play().catch(() => {});
       } catch (err) {
-        box.textContent = "加载失败：" + (err.message || "网络错误");
+        fail("加载失败：" + (err.message || "网络错误"));
       }
+
+      v.addEventListener("play", () => setIcon(true));
+      v.addEventListener("pause", () => setIcon(false));
+      v.addEventListener("ended", () => setIcon(false));
+      v.addEventListener("error", () => fail("解码失败：这个视频编码浏览器不支持，转成 H.264 再传。"));
+      v.addEventListener("timeupdate", () => {
+        const d = v.duration || 0;
+        const pct = d ? (v.currentTime / d) * 100 : 0;
+        fill.style.width = pct + "%";
+        dot.style.left = pct + "%";
+        timeEl.textContent = fmt(v.currentTime) + " / " + fmt(d);
+      });
+
+      const toggle = () => {
+        if (v.paused) v.play().catch(() => {});
+        else v.pause();
+      };
+      big.addEventListener("click", toggle);
+      playBtn.addEventListener("click", toggle);
+      v.addEventListener("click", toggle);
+
+      track.addEventListener("click", (e) => {
+        const r = track.getBoundingClientRect();
+        const ratio = Math.min(1, Math.max(0, (e.clientX - r.left) / r.width));
+        if (v.duration) v.currentTime = ratio * v.duration;
+      });
+
+      fullBtn.addEventListener("click", () => {
+        if (document.fullscreenElement) document.exitFullscreen();
+        else if (player.requestFullscreen) player.requestFullscreen();
+        else if (v.webkitEnterFullscreen) v.webkitEnterFullscreen();
+      });
+
+      let hideTimer = null;
+      const showCtrl = () => {
+        ctrl.classList.add("on");
+        clearTimeout(hideTimer);
+        hideTimer = setTimeout(() => {
+          if (!v.paused) ctrl.classList.remove("on");
+        }, 2600);
+      };
+      player.addEventListener("mousemove", showCtrl);
+      player.addEventListener("touchstart", showCtrl, { passive: true });
     } else if (TXT_RE.test(item.name)) {
       box.textContent = "加载中…";
       try {

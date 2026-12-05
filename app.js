@@ -1365,7 +1365,11 @@
     try {
       const data = await api("shares");
       const list = data.shares || [];
-      $("#sharesCount").textContent = `共 ${list.length} 条分享`;
+      const now = Date.now();
+      const totalViews = list.reduce((n, sh) => n + (Number(sh.views) || 0), 0);
+      const alive = list.filter((sh) => !sh.expires_at || new Date(sh.expires_at).getTime() > now).length;
+      $("#sharesCount").textContent =
+        `共 ${list.length} 条 · 有效 ${alive} 条 · 累计访问 ${totalViews} 次`;
       box.textContent = "";
 
       if (!list.length) {

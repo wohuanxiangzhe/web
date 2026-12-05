@@ -572,7 +572,10 @@
 
   function inlineUrl(item) {
     const repo = pan.repo;
-    if (repo.private) return "/api/raw?path=" + encodeURIComponent(item.path) + "&inline=1";
+    const isMedia = /\.(mp4|webm|mov|m4v|mp3|wav|m4a|ogg)$/i.test(item.name);
+    if (repo.private || isMedia) {
+      return "/api/raw?path=" + encodeURIComponent(item.path) + "&inline=1";
+    }
     const full = item.fullPath || item.path;
     return (
       "https://cdn.jsdelivr.net/gh/" +
@@ -1053,7 +1056,8 @@
   function downloadUrl(item) {
     const repo = pan.repo;
     const full = item.fullPath || item.path;
-    if (repo.private) return "/api/raw?path=" + encodeURIComponent(item.path);
+    const big = (item.size || 0) > 5 * 1024 * 1024;
+    if (repo.private || big) return "/api/raw?path=" + encodeURIComponent(item.path);
     return (
       "https://cdn.jsdelivr.net/gh/" +
       repo.owner +

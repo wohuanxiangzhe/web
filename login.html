@@ -43,6 +43,17 @@
           <label for="password">密码</label>
           <input id="password" name="password" type="password" maxlength="72" placeholder="至少 6 位" autocomplete="current-password" required>
         </div>
+        <div class="field" id="emailField" hidden>
+          <label for="email">邮箱</label>
+          <input id="email" name="email" type="email" maxlength="120" placeholder="用于接收验证码" autocomplete="email">
+        </div>
+        <div class="field" id="codeField" hidden>
+          <label for="code">验证码</label>
+          <div style="display:flex;gap:8px">
+            <input id="code" name="code" type="text" maxlength="6" placeholder="6 位数字" autocomplete="one-time-code" style="flex:1">
+            <button class="btn btn-ghost" type="button" id="btnSendCode" style="flex:none;padding:0 16px">发送</button>
+          </div>
+        </div>
         <div class="field" id="confirmField" hidden>
           <label for="confirm">再输一次密码</label>
           <input id="confirm" name="confirm" type="password" maxlength="72" placeholder="确认密码" autocomplete="new-password">

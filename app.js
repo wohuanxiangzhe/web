@@ -827,12 +827,52 @@
         return;
       }
 
+      const pv = document.createElement("div");
+      pv.className = "zip-preview";
+      pv.hidden = true;
+
+      const showPreview = (kind, src, text) => {
+        pv.hidden = false;
+        pv.textContent = "";
+
+        const head = document.createElement("div");
+        head.className = "zip-pv-head";
+        const label = document.createElement("span");
+        label.textContent = kind === "text" ? "文件内容" : kind === "img" ? "图片预览" : "视频预览";
+        const close = document.createElement("button");
+        close.className = "btn btn-ghost btn-sm";
+        close.type = "button";
+        close.textContent = "关闭";
+        close.addEventListener("click", () => {
+          pv.hidden = true;
+          pv.textContent = "";
+        });
+        head.append(label, close);
+        pv.append(head);
+
+        if (kind === "img") {
+          const img = document.createElement("img");
+          img.src = src;
+          pv.append(img);
+        } else if (kind === "video") {
+          const vd = document.createElement("video");
+          vd.src = src;
+          vd.controls = true;
+          vd.playsInline = true;
+          pv.append(vd);
+        } else {
+          const pre = document.createElement("pre");
+          pre.textContent = text;
+          pv.append(pre);
+        }
+      };
+
       const list = document.createElement("div");
       list.className = "zip-list";
 
       const head = document.createElement("p");
       head.className = "zip-head";
-      head.textContent = "共 " + files.length + " 个文件 · 点右边下载单个";
+      head.textContent = "共 " + files.length + " 个文件 · 点文件名预览，右边下载";
       list.append(head);
 
       files.slice(0, 500).forEach((f) => {
@@ -842,6 +882,25 @@
         const nm = document.createElement("span");
         nm.className = "zip-name";
         nm.textContent = f.path;
+        nm.style.cursor = "pointer";
+        nm.addEventListener("click", async () => {
+          const ext = (f.path.split(".").pop() || "").toLowerCase();
+          try {
+            if (/^(png|jpe?g|gif|webp|svg|bmp|avif)$/.test(ext)) {
+              showPreview("img", URL.createObjectURL(await f.entry.async("blob")));
+            } else if (/^(mp4|webm|mov|m4v)$/.test(ext)) {
+              showPreview("video", URL.createObjectURL(await f.entry.async("blob")));
+            } else if (/^(txt|md|json|js|css|html|htm|csv|log|xml|yml|yaml)$/.test(ext)) {
+              let txt = await f.entry.async("string");
+              if (txt.length > 200000) txt = txt.slice(0, 200000) + "\n\n…（只显示前 200KB）";
+              showPreview("text", null, txt);
+            } else {
+              toast("这个类型预览不了，点右边下载");
+            }
+          } catch (err) {
+            toast("读取失败：" + (err.message || ""));
+          }
+        });
 
         const btn = document.createElement("button");
         btn.className = "btn btn-ghost btn-sm";
@@ -865,7 +924,7 @@
         list.append(row);
       });
 
-      box.append(list);
+      box.append(pv, list);
     } catch (err) {
       box.textContent = "读取失败：" + (err.message || "压缩包可能损坏或加密");
     }

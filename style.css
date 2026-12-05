@@ -679,3 +679,18 @@ h1, h2, h3 { margin: 0; font-weight: 700; letter-spacing: -0.028em; line-height:
   background: #fcfcfe;
 }
 .pref-row input { width: 18px; height: 18px; accent-color: var(--brand); }
+
+.agree-row {
+  display: flex;
+  gap: 9px;
+  align-items: flex-start;
+  padding: 12px 14px;
+  border: 1px solid var(--line-2);
+  border-radius: 12px;
+  background: #fcfcfe;
+  font-size: 0.8rem;
+  line-height: 1.6;
+  color: var(--ink-2);
+  cursor: pointer;
+}
+.agree-row input { margin-top: 2px; width: 16px; height: 16px; accent-color: var(--brand); flex: none; }

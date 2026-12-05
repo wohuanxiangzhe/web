@@ -776,6 +776,9 @@
 
   function inlineUrl(item) {
     const repo = pan.repo;
+    if (item.kind === "release" && item.asset_id) {
+      return "/api/asset?id=" + encodeURIComponent(item.asset_id) + "&name=" + encodeURIComponent(item.name);
+    }
     if (repo.private) return proxyUrl(item, true);
     const full = item.fullPath || item.path;
     return (
@@ -802,8 +805,10 @@
     try {
       const JSZip = await loadJSZip();
       let res = await fetch(inlineUrl(item)).catch(() => null);
-      if (!res || !res.ok) res = await fetch(proxyUrl(item, true));
-      if (!res.ok) throw new Error("HTTP " + res.status);
+      if ((!res || !res.ok) && item.kind !== "release") {
+        res = await fetch(proxyUrl(item, true));
+      }
+      if (!res || !res.ok) throw new Error("HTTP " + (res ? res.status : "0"));
 
       const buf = await res.arrayBuffer();
       const zip = await JSZip.loadAsync(buf);
@@ -943,10 +948,10 @@
 
       try {
         let res = await fetch(inlineUrl(item)).catch(() => null);
-        if (!res || !res.ok) {
+        if ((!res || !res.ok) && item.kind !== "release") {
           res = await fetch(proxyUrl(item, true));
         }
-        if (!res.ok) throw new Error("HTTP " + res.status);
+        if (!res || !res.ok) throw new Error("HTTP " + (res ? res.status : "0"));
 
         const total = Number(res.headers.get("content-length")) || 0;
         const chunks = [];
@@ -1551,19 +1556,13 @@
 
   function downloadUrl(item) {
     const repo = pan.repo;
+    if (item.kind === "release" && item.asset_id) {
+      return "/api/asset?id=" + encodeURIComponent(item.asset_id) + "&dl=1&name=" + encodeURIComponent(item.name);
+    }
     const full = item.fullPath || item.path;
     const big = (item.size || 0) > 5 * 1024 * 1024;
     if (repo.private || big) return "/api/raw?path=" + encodeURIComponent(item.path);
-    return (
-      "https://cdn.jsdelivr.net/gh/" +
-      repo.owner +
-      "/" +
-      repo.name +
-      "@" +
-      encodeURIComponent(repo.branch || "main") +
-      "/" +
-      full.split("/").map(encodeURIComponent).join("/")
-    );
+    return cdnUrl(item);
   }
 
   function renderFiles() {

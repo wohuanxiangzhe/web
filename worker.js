@@ -148,13 +148,28 @@ async function currentUser(request, env) {
   const token = readCookie(request, SESSION_COOKIE);
   if (!token) return null;
   const row = await env.DB.prepare(
-    `SELECT u.id, u.username, u.role, u.banned
+    `SELECT u.id, u.username, u.role, u.banned, u.last_seen
        FROM sessions s
        JOIN users u ON u.id = s.user_id
       WHERE s.token = ?1 AND s.expires_at > ?2`
   )
     .bind(token, new Date().toISOString())
     .first();
+
+  if (row) {
+    const now = Date.now();
+    const last = row.last_seen ? new Date(row.last_seen).getTime() : 0;
+    if (now - last > 60000) {
+      try {
+        await env.DB.prepare(`UPDATE users SET last_seen = ?1 WHERE id = ?2`)
+          .bind(new Date(now).toISOString(), row.id)
+          .run();
+      } catch {
+        /* 记不上不影响主流程 */
+      }
+    }
+  }
+
   return row || null;
 }
 
@@ -484,10 +499,14 @@ async function register(request, env) {
   const salt = randomHex(16);
   const hash = await hashPassword(password, salt);
   const res = await env.DB.prepare(
-    `INSERT INTO users (username, salt, hash, role, created_at, ip_hash, fingerprint)
-     VALUES (?1, ?2, ?3, 'user', ?4, ?5, ?6)`
+    `INSERT INTO users (username, salt, hash, role, created_at, ip_hash, fingerprint, ip, last_seen)
+     VALUES (?1, ?2, ?3, 'user', ?4, ?5, ?6, ?7, ?8)`
   )
-    .bind(username, salt, hash, new Date().toISOString(), clientIp, fingerprint)
+    .bind(
+      username, salt, hash, new Date().toISOString(), clientIp, fingerprint,
+      request.headers.get("CF-Connecting-IP") || "",
+      new Date().toISOString()
+    )
     .run();
 
   const id = res.meta.last_row_id;
@@ -2104,7 +2123,7 @@ async function adminUsers(request, env) {
   const user = await currentUser(request, env);
   if (!isAdmin(user)) return json({ error: "forbidden", message: "只有站长能看" }, 403);
   const { results } = await env.DB.prepare(
-    `SELECT id, username, role, created_at, banned FROM users ORDER BY id ASC`
+    `SELECT id, username, role, created_at, banned, ip, last_seen FROM users ORDER BY id ASC`
   ).all();
   return json({ ok: true, users: results || [] });
 }

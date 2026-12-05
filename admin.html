@@ -67,6 +67,19 @@
           <label for="repoToken">只读 Token（可选）</label>
           <input id="repoToken" type="password" placeholder="私有仓库才需要" autocomplete="off">
         </div>
+        <p class="modal-sub" style="margin:18px 0 10px">备用仓库（可选）——分片大文件存这里，主仓库就不会被撑爆</p>
+        <div class="field">
+          <label for="repo2Owner">备用仓库用户名</label>
+          <input id="repo2Owner" type="text" placeholder="留空表示不启用" autocomplete="off">
+        </div>
+        <div class="field">
+          <label for="repo2Name">备用仓库名</label>
+          <input id="repo2Name" type="text" placeholder="big-files" autocomplete="off">
+        </div>
+        <div class="field">
+          <label for="repo2Token">备用仓库 Token</label>
+          <input id="repo2Token" type="password" placeholder="跟主仓库一样可以留空" autocomplete="off">
+        </div>
         <button class="btn btn-primary" type="submit" id="repoSubmit">保存资源库</button>
       </form>
     </div>

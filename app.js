@@ -184,6 +184,7 @@
     const alertBox = $("#alert");
     const foot = $("#authFoot");
     let mode = new URLSearchParams(location.search).get("mode") === "register" ? "register" : "login";
+    let mailOn = false;
 
     function setMode(next) {
       mode = next;
@@ -196,6 +197,10 @@
       confirmField.hidden = !isReg;
       const agreeField = $("#agreeField");
       if (agreeField) agreeField.hidden = !isReg;
+      const emailField = $("#emailField");
+      const codeField = $("#codeField");
+      if (emailField) emailField.hidden = !(isReg && mailOn);
+      if (codeField) codeField.hidden = !(isReg && mailOn);
       $("#password").autocomplete = isReg ? "new-password" : "current-password";
       foot.innerHTML = isReg
         ? '已经有账号了？<a href="#" id="switchLink" style="color:var(--brand);font-weight:600">去登录</a>'
@@ -235,6 +240,10 @@
       if (mode === "register") {
         const agree = $("#agree");
         if (agree && !agree.checked) return showAlert("请先勾选承诺");
+        if (mailOn) {
+          if (!$("#email").value.trim()) return showAlert("填一下邮箱");
+          if (!$("#code").value.trim()) return showAlert("填一下验证码");
+        }
       }
 
       submit.disabled = true;
@@ -243,7 +252,13 @@
 
       try {
         const payload = { username, password };
-        if (mode === "register") payload.fingerprint = await getFingerprint();
+        if (mode === "register") {
+          payload.fingerprint = await getFingerprint();
+          if (mailOn) {
+            payload.email = $("#email").value.trim();
+            payload.code = $("#code").value.trim();
+          }
+        }
         await api(mode === "register" ? "register" : "login", { method: "POST", body: payload });
         location.href = "/pan.html";
       } catch (err) {
@@ -252,6 +267,41 @@
         submit.textContent = label;
       }
     });
+
+    const sendBtn = $("#btnSendCode");
+    if (sendBtn) {
+      sendBtn.addEventListener("click", async () => {
+        const email = $("#email").value.trim();
+        if (!email) return showAlert("先填邮箱");
+        sendBtn.disabled = true;
+        sendBtn.textContent = "发送中…";
+        try {
+          await api("send-code", { method: "POST", body: { email } });
+          showAlert("验证码已发送，去邮箱看看", "ok");
+          let left = 60;
+          const timer = setInterval(() => {
+            left--;
+            sendBtn.textContent = left + " 秒";
+            if (left <= 0) {
+              clearInterval(timer);
+              sendBtn.disabled = false;
+              sendBtn.textContent = "发送";
+            }
+          }, 1000);
+        } catch (err) {
+          showAlert(err.message || "发送失败");
+          sendBtn.disabled = false;
+          sendBtn.textContent = "发送";
+        }
+      });
+    }
+
+    api("health")
+      .then((d) => {
+        mailOn = Boolean(d.mail);
+        setMode(mode);
+      })
+      .catch(() => {});
 
     setMode(mode);
   }
@@ -365,7 +415,6 @@
         }
       });
     }
-    $("#btnAdminEdit").addEventListener("click", () => showAdmin());
 
     $("#repoForm").addEventListener("submit", async (e) => {
       e.preventDefault();
@@ -486,12 +535,12 @@
     const repo = pan.repo;
     $("#repoLabel").textContent = repo ? repo.owner + " / " + repo.name : "幻想";
     $("#repoAva").textContent = (repo && repo.name ? repo.name : "幻").charAt(0).toUpperCase();
-    $("#btnAdminEdit").hidden = !pan.admin;
-    const adminPage = $("#btnAdminPage");
-    if (adminPage) adminPage.hidden = !pan.admin;
 
     const up = $("#btnUpload");
     if (up) up.hidden = false;
+
+    const adminEntry = $("#adminEntry");
+    if (adminEntry) adminEntry.hidden = !pan.admin;
   }
 
   const MAX_UPLOAD = 90 * 1024 * 1024;

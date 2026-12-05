@@ -803,23 +803,41 @@
     return window.JSZip;
   }
 
-  async function openZip(item, box) {
+  let laPromise = null;
+  function loadLibArchive() {
+    if (!laPromise) {
+      laPromise = (async () => {
+        const mod = await import("/libarchive.js");
+        mod.Archive.init({ workerUrl: "/worker-bundle.js" });
+        return mod.Archive;
+      })().catch((err) => {
+        laPromise = null;
+        throw err;
+      });
+    }
+    return laPromise;
+  }
+
+  const ARCHIVE_RE = /\.(zip|7z|rar|tar|gz|tgz|bz2|xz)$/i;
+
+  async function openArchive(item, box) {
     box.textContent = "正在读取压缩包…";
     try {
-      const JSZip = await loadJSZip();
+      const Archive = await loadLibArchive();
+
       let res = await fetch(inlineUrl(item)).catch(() => null);
       if ((!res || !res.ok) && item.kind !== "release") {
         res = await fetch(proxyUrl(item, true));
       }
       if (!res || !res.ok) throw new Error("HTTP " + (res ? res.status : "0"));
 
-      const buf = await res.arrayBuffer();
-      const zip = await JSZip.loadAsync(buf);
+      const blob = await res.blob();
+      box.textContent = "正在解析…";
 
-      const files = [];
-      zip.forEach((path, entry) => {
-        if (!entry.dir) files.push({ path, entry });
-      });
+      const archive = await Archive.open(new File([blob], item.name));
+      const entries = await archive.getFilesArray();
+
+      const files = (entries || []).filter((e) => e && e.file && e.path !== undefined);
 
       box.textContent = "";
       if (!files.length) {
@@ -875,23 +893,28 @@
       head.textContent = "共 " + files.length + " 个文件 · 点文件名预览，右边下载";
       list.append(head);
 
-      files.slice(0, 500).forEach((f) => {
+      files.slice(0, 300).forEach((f) => {
+        const fullPath = (f.path || "") + (f.file.name || "");
         const row = document.createElement("div");
         row.className = "zip-row";
 
         const nm = document.createElement("span");
         nm.className = "zip-name";
-        nm.textContent = f.path;
+        nm.textContent = fullPath;
         nm.style.cursor = "pointer";
+
         nm.addEventListener("click", async () => {
-          const ext = (f.path.split(".").pop() || "").toLowerCase();
+          const ext = (fullPath.split(".").pop() || "").toLowerCase();
           try {
             if (/^(png|jpe?g|gif|webp|svg|bmp|avif)$/.test(ext)) {
-              showPreview("img", URL.createObjectURL(await f.entry.async("blob")));
+              const file = await f.file.extract();
+              showPreview("img", URL.createObjectURL(file));
             } else if (/^(mp4|webm|mov|m4v)$/.test(ext)) {
-              showPreview("video", URL.createObjectURL(await f.entry.async("blob")));
+              const file = await f.file.extract();
+              showPreview("video", URL.createObjectURL(file));
             } else if (/^(txt|md|json|js|css|html|htm|csv|log|xml|yml|yaml)$/.test(ext)) {
-              let txt = await f.entry.async("string");
+              const file = await f.file.extract();
+              let txt = await file.text();
               if (txt.length > 200000) txt = txt.slice(0, 200000) + "\n\n…（只显示前 200KB）";
               showPreview("text", null, txt);
             } else {
@@ -908,11 +931,11 @@
         btn.textContent = "下载";
         btn.addEventListener("click", async () => {
           try {
-            const blob = await f.entry.async("blob");
-            const url = URL.createObjectURL(blob);
+            const file = await f.file.extract();
+            const url = URL.createObjectURL(file);
             const a = document.createElement("a");
             a.href = url;
-            a.download = f.path.split("/").pop() || "file";
+            a.download = f.file.name || "file";
             a.click();
             setTimeout(() => URL.revokeObjectURL(url), 30000);
           } catch {
@@ -926,7 +949,7 @@
 
       box.append(pv, list);
     } catch (err) {
-      box.textContent = "读取失败：" + (err.message || "压缩包可能损坏或加密");
+      box.textContent = "读取失败：" + (err.message || "压缩包可能损坏、加密或格式不支持");
     }
   }
 
@@ -1099,10 +1122,8 @@
       };
       player.addEventListener("mousemove", showCtrl);
       player.addEventListener("touchstart", showCtrl, { passive: true });
-    } else if (ZIP_RE.test(item.name)) {
-      await openZip(item, box);
-    } else if (SEVEN_RE.test(item.name)) {
-      box.textContent = "7z 暂不支持在线查看，点下载后用解压软件打开。";
+    } else if (ARCHIVE_RE.test(item.name)) {
+      await openArchive(item, box);
     } else if (TXT_RE.test(item.name)) {
       box.textContent = "加载中…";
       try {

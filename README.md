@@ -74,6 +74,14 @@ CREATE TABLE IF NOT EXISTS settings (
   value TEXT NOT NULL
 );
 
+CREATE TABLE IF NOT EXISTS quotas (
+  user_id  INTEGER NOT NULL,
+  period   TEXT    NOT NULL,
+  used     INTEGER NOT NULL DEFAULT 0,
+  limit_n  INTEGER,
+  PRIMARY KEY (user_id, period)
+);
+
 CREATE TABLE IF NOT EXISTS shares (
   token      TEXT PRIMARY KEY,
   user_id    INTEGER NOT NULL,

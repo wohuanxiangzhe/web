@@ -774,16 +774,45 @@
 
 
   async function removeFile(item) {
-    if (!window.confirm("删除 " + item.name + "？删了就找不回来。")) return;
+    const isDir = item.type === "dir";
+    const warn = isDir
+      ? `删除文件夹「${item.name}」和里面全部文件？删了就找不回来。`
+      : `删除 ${item.name}？删了就找不回来。`;
+    if (!window.confirm(warn)) return;
+
     try {
-      await api("delete", {
-        method: "POST",
-        body: { name: item.name, kind: item.kind || "repo", asset_id: item.asset_id, parts: item.parts },
-      });
+      if (isDir) {
+        await api("rmdir", { method: "POST", body: { path: item.path } });
+      } else {
+        await api("delete", {
+          method: "POST",
+          body: { name: item.name, kind: item.kind || "repo", asset_id: item.asset_id, parts: item.parts },
+        });
+      }
       toast("已删除");
       loadFiles(pan.path);
     } catch (err) {
       toast(err.message || "删除失败");
+    }
+  }
+
+  async function renameItem(item) {
+    const next = window.prompt("新的名字", item.name);
+    if (!next || !next.trim() || next.trim() === item.name) return;
+    try {
+      await api("rename", {
+        method: "POST",
+        body: {
+          path: item.path,
+          name: next.trim(),
+          type: item.type === "dir" ? "dir" : "file",
+          kind: item.kind || "repo",
+        },
+      });
+      toast("已改名");
+      loadFiles(pan.path);
+    } catch (err) {
+      toast(err.message || "改名失败");
     }
   }
 
@@ -908,7 +937,30 @@
         e.stopPropagation();
         openShare(item);
       });
-      actions.append(sh);
+
+      const rn = document.createElement("button");
+      rn.className = "act";
+      rn.type = "button";
+      rn.title = "改名";
+      rn.innerHTML =
+        '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8"><path d="M4 20h4l10-10-4-4L4 16v4Z"/><path d="m14 6 4 4"/></svg>';
+      rn.addEventListener("click", (e) => {
+        e.stopPropagation();
+        renameItem(item);
+      });
+
+      const rm = document.createElement("button");
+      rm.className = "act";
+      rm.type = "button";
+      rm.title = "删除文件夹";
+      rm.innerHTML =
+        '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8"><path d="M4 7h16M9 7V5h6v2M6 7l1 13h10l1-13"/></svg>';
+      rm.addEventListener("click", (e) => {
+        e.stopPropagation();
+        removeFile(item);
+      });
+
+      actions.append(sh, rn, rm);
       row.append(actions);
 
       row.addEventListener("click", () => {
@@ -969,7 +1021,15 @@
       '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8"><path d="M4 7h16M9 7V5h6v2M6 7l1 13h10l1-13"/></svg>';
     del.addEventListener("click", () => removeFile(item));
 
-    actions.append(dl, cp, sh, del);
+    const rn = document.createElement("button");
+    rn.className = "act";
+    rn.type = "button";
+    rn.title = "改名";
+    rn.innerHTML =
+      '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8"><path d="M4 20h4l10-10-4-4L4 16v4Z"/><path d="m14 6 4 4"/></svg>';
+    rn.addEventListener("click", () => renameItem(item));
+
+    actions.append(dl, cp, sh, rn, del);
     row.append(actions);
     return row;
   }

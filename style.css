@@ -666,3 +666,16 @@ h1, h2, h3 { margin: 0; font-weight: 700; letter-spacing: -0.028em; line-height:
   max-height: 70vh;
   overflow: auto;
 }
+
+.pref-row {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  padding: 12px 14px;
+  border: 1px solid var(--line);
+  border-radius: 12px;
+  font-size: 0.9rem;
+  cursor: pointer;
+  background: #fcfcfe;
+}
+.pref-row input { width: 18px; height: 18px; accent-color: var(--brand); }

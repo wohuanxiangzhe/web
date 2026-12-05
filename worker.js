@@ -1180,6 +1180,27 @@ async function adminStats(request, env) {
   });
 }
 
+async function getAsset(request, env) {
+  const user = await currentUser(request, env);
+  if (!user) return json({ error: "unauthorized" }, 401);
+
+  const settings = await getSettings(env);
+  if (!settings.owner) return json({ error: "no_repo" }, 400);
+
+  const id = Number(new URL(request.url).searchParams.get("id"));
+  if (!id) return json({ error: "bad_id" }, 400);
+
+  const res = await fetchReleaseAsset(env, settings, id);
+  if (!res.ok) return json({ error: "fetch_failed", status: res.status }, 502);
+
+  return new Response(res.body, {
+    headers: {
+      "Content-Type": res.headers.get("Content-Type") || "application/octet-stream",
+      "Cache-Control": "private, no-store",
+    },
+  });
+}
+
 async function previewFile(request, env) {
   const user = await currentUser(request, env);
   if (!user) return json({ error: "unauthorized" }, 401);
@@ -1227,6 +1248,7 @@ const ROUTES = {
   "POST share": createShare,
   "GET raw": proxyRaw,
   "GET preview": previewFile,
+  "GET asset": getAsset,
   "GET admin/users": adminUsers,
   "POST admin/delete": adminDelete,
   "POST admin/password": adminPassword,

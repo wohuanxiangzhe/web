@@ -1068,6 +1068,37 @@ function trashKey(user, name, origRel) {
   return `${TRASH_DIR}/${userDir(user)}/${stamp}__${enc}__${name}`;
 }
 
+async function searchFiles(request, env) {
+  const user = await currentUser(request, env);
+  if (!user) return json({ error: "unauthorized" }, 401);
+
+  const settings = await getSettings(env);
+  if (!settings.owner) return json({ error: "no_repo" }, 400);
+
+  const q = String(new URL(request.url).searchParams.get("q") || "").trim().toLowerCase();
+  if (!q) return json({ ok: true, items: [] });
+
+  const base = userDir(user);
+  const files = await walkFiles(env, settings, base);
+
+  const items = files
+    .filter((f) => f.toLowerCase().includes(q))
+    .slice(0, 200)
+    .map((f) => {
+      const rel = f.slice(base.length + 1);
+      return {
+        name: rel.split("/").pop(),
+        path: rel,
+        fullPath: f,
+        type: "file",
+        size: 0,
+        kind: "repo",
+      };
+    });
+
+  return json({ ok: true, items, total: items.length });
+}
+
 async function listTrash(request, env) {
   const user = await currentUser(request, env);
   if (!user) return json({ error: "unauthorized" }, 401);
@@ -2392,6 +2423,7 @@ const ROUTES = {
   "GET dirs": listDirs,
   "POST move": moveItem,
   "POST delete": deleteFile,
+  "GET search": searchFiles,
   "GET trash": listTrash,
   "POST trash/restore": restoreTrash,
   "POST trash/purge": purgeTrash,

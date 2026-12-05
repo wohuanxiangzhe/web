@@ -786,57 +786,46 @@
       img.alt = item.name;
       box.append(img);
     } else if (VID_RE.test(item.name)) {
-      const url = inlineUrl(item);
-      const v = document.createElement("video");
-      v.src = url;
-      v.controls = true;
-      v.playsInline = true;
-      v.preload = "metadata";
-      box.textContent = "";
-      box.append(v);
+      box.textContent = "正在加载视频…";
+      try {
+        const res = await fetch(inlineUrl(item));
+        if (!res.ok) throw new Error("HTTP " + res.status);
 
-      let switched = false;
+        const total = Number(res.headers.get("content-length")) || 0;
+        const chunks = [];
+        let loaded = 0;
 
-      // 流式播不了就整段下载再播
-      const switchToBlob = async () => {
-        if (switched) return;
-        switched = true;
-        try {
-          const res = await fetch(url);
-          if (!res.ok) throw new Error("HTTP " + res.status);
-          const buf = await res.arrayBuffer();
-          releasePreviewBlob();
-          previewBlobUrl = URL.createObjectURL(new Blob([buf], { type: mediaMime(item.name) }));
-          v.src = previewBlobUrl;
-          v.load();
-        } catch (err) {
-          const hint = document.createElement("p");
-          hint.style.cssText = "color:#dc2626;font-size:.84rem;margin:10px 0 0;line-height:1.7";
-          hint.textContent = "视频加载失败：" + (err.message || "网络错误");
-          box.append(hint);
+        if (res.body && res.body.getReader) {
+          const reader = res.body.getReader();
+          while (true) {
+            const r = await reader.read();
+            if (r.done) break;
+            chunks.push(r.value);
+            loaded += r.value.length;
+            box.textContent = total
+              ? "正在加载 " + Math.round((loaded / total) * 100) + "%"
+              : "已加载 " + (loaded / 1048576).toFixed(1) + " MB";
+          }
+        } else {
+          chunks.push(await res.arrayBuffer());
         }
-      };
 
-      v.addEventListener("error", switchToBlob);
+        releasePreviewBlob();
+        previewBlobUrl = URL.createObjectURL(new Blob(chunks, { type: mediaMime(item.name) }));
 
-      // 只要拿到了元数据就说明流式通了，不再降级
-      let progressed = false;
-      const markProgress = () => {
-        progressed = true;
-      };
-      v.addEventListener("loadedmetadata", markProgress);
-      v.addEventListener("canplay", markProgress);
-      v.addEventListener("progress", markProgress);
-
-      v.addEventListener("loadedmetadata", () => {
-        if (switched) return;
+        const v = document.createElement("video");
+        v.src = previewBlobUrl;
+        v.controls = true;
+        v.playsInline = true;
+        v.addEventListener("error", () => {
+          box.textContent = "解码失败：这个视频编码浏览器不支持（HEVC/H.265 常见），转成 H.264 再传。";
+        });
+        box.textContent = "";
+        box.append(v);
         v.play().catch(() => {});
-      });
-
-      // 十秒都没任何进展才认为流式不通，降级整段下载
-      setTimeout(() => {
-        if (!switched && !progressed && v.readyState === 0) switchToBlob();
-      }, 10000);
+      } catch (err) {
+        box.textContent = "加载失败：" + (err.message || "网络错误");
+      }
     } else if (TXT_RE.test(item.name)) {
       box.textContent = "加载中…";
       try {

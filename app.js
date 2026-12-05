@@ -291,6 +291,7 @@
         tsWidget = window.turnstile.render("#turnstileBox", {
           sitekey: tsKey,
           theme: "light",
+          action: "signup",
         });
       });
     }

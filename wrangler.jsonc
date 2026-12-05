@@ -5,7 +5,12 @@
   "assets": {
     "directory": "./",
     "binding": "ASSETS",
-    "run_worker_first": ["/api/*"]
+    "run_worker_first": [
+      "/api/*"
+    ]
+  },
+  "vars": {
+    "ADMIN_USER": "幻想35"
   },
   "d1_databases": [
     {

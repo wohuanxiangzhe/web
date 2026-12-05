@@ -263,6 +263,7 @@
       timer = setTimeout(renderFiles, 120);
     });
 
+    initModals();
     boot();
   }
 
@@ -416,22 +417,151 @@
     }
   }
 
-  async function shareFolder(item) {
+
+  async function uploadFiles(files) {
+    const alertBox = $("#uploadAlert");
+    alertBox.className = "alert";
+    const btn = $("#btnUpload");
+
+    for (const raw of files) {
+      let file = raw;
+      if (file.type.startsWith("image/")) {
+        file = await compressImage(file, 8 * 1024 * 1024);
+      }
+
+      if (file.size > MAX_UPLOAD) {
+        alertBox.textContent = `${raw.name} 超过 90MB，传不了`;
+        alertBox.className = "alert show error";
+        continue;
+      }
+
+      btn.style.opacity = "0.6";
+      btn.style.pointerEvents = "none";
+      $("#uploadProgress").hidden = false;
+      $("#upName").textContent = `正在上传 ${raw.name}`;
+      $("#upBar").style.width = "0%";
+
+      try {
+        const res = await uploadOne(file, pan.path, (ratio) => {
+          $("#upBar").style.width = Math.round(ratio * 100) + "%";
+        });
+        $("#upBar").style.width = "100%";
+        toast(`${res.name} 上传完成${res.replaced ? "（已覆盖）" : ""}`);
+      } catch (err) {
+        alertBox.textContent = `${raw.name}：${err.message || "上传失败"}`;
+        alertBox.className = "alert show error";
+      } finally {
+        btn.style.opacity = "";
+        btn.style.pointerEvents = "";
+        setTimeout(() => { $("#uploadProgress").hidden = true; }, 400);
+      }
+    }
+    loadFiles(pan.path);
+  }
+
+  const IMG_RE = /\.(png|jpe?g|gif|webp|svg|bmp|avif)$/i;
+  const VID_RE = /\.(mp4|webm|mov|m4v)$/i;
+  const TXT_RE = /\.(txt|md|json|js|css|html|htm|xml|csv|log|yml|yaml|ini|conf|sh|py|ts)$/i;
+
+  function inlineUrl(item) {
+    const repo = pan.repo;
+    if (repo.private) return "/api/raw?path=" + encodeURIComponent(item.path) + "&inline=1";
+    const full = item.fullPath || item.path;
+    return (
+      "https://cdn.jsdelivr.net/gh/" +
+      repo.owner + "/" + repo.name + "@" + encodeURIComponent(repo.branch || "main") +
+      "/" + full.split("/").map(encodeURIComponent).join("/")
+    );
+  }
+
+  async function openPreview(item) {
+    const box = $("#pvBody");
+    box.textContent = "";
+
+    if (IMG_RE.test(item.name)) {
+      const img = document.createElement("img");
+      img.src = inlineUrl(item);
+      img.alt = item.name;
+      box.append(img);
+    } else if (VID_RE.test(item.name)) {
+      const v = document.createElement("video");
+      v.src = inlineUrl(item);
+      v.controls = true;
+      v.playsInline = true;
+      box.append(v);
+    } else if (TXT_RE.test(item.name)) {
+      box.textContent = "加载中…";
+      try {
+        const data = await api("preview?path=" + encodeURIComponent(item.path));
+        const pre = document.createElement("pre");
+        pre.textContent = data.content;
+        box.textContent = "";
+        box.append(pre);
+      } catch (err) {
+        box.textContent = err.message || "读不出来";
+      }
+    } else {
+      toast("这个类型预览不了，直接下载吧");
+      return;
+    }
+    $("#previewModal").hidden = false;
+  }
+
+  let shareItem = null;
+
+  function openShare(item) {
+    shareItem = item;
+    $("#shareTitle").textContent = item.type === "dir" ? "分享文件夹" : "分享文件";
+    $("#shareName").textContent = item.name;
+    $("#shareModal").hidden = false;
+  }
+
+  async function doShare(days) {
+    const item = shareItem;
+    if (!item) return;
+    const body =
+      item.type === "dir"
+        ? { kind: "folder", dir: item.path, days }
+        : { name: item.name, kind: item.kind || "repo", asset_id: item.asset_id, size: item.size, days };
+
     try {
-      const data = await api("share", {
-        method: "POST",
-        body: { kind: "folder", dir: item.path, days: 7 },
-      });
+      const data = await api("share", { method: "POST", body });
       const link = location.origin + data.url;
       try {
         await navigator.clipboard.writeText(link);
-        toast("文件夹分享链接已复制，7 天有效");
+        toast("链接已复制");
       } catch {
-        window.prompt("文件夹分享链接（7 天有效）：", link);
+        window.prompt("分享链接：", link);
       }
+      $("#shareModal").hidden = true;
     } catch (err) {
       toast(err.message || "生成失败");
     }
+  }
+
+  function initModals() {
+    const pv = $("#previewModal");
+    const sh = $("#shareModal");
+    if (!pv || !sh) return;
+
+    $("#pvClose").addEventListener("click", () => { pv.hidden = true; $("#pvBody").textContent = ""; });
+    pv.addEventListener("click", (e) => { if (e.target === pv) { pv.hidden = true; $("#pvBody").textContent = ""; } });
+
+    $("#shareCancel").addEventListener("click", () => { sh.hidden = true; });
+    sh.addEventListener("click", (e) => { if (e.target === sh) sh.hidden = true; });
+
+    $("#shareOpts").addEventListener("click", (e) => {
+      const btn = e.target.closest("button[data-days]");
+      if (!btn) return;
+      [...$("#shareOpts").children].forEach((b) => b.classList.remove("on"));
+      btn.classList.add("on");
+    });
+
+    $("#shareGo").addEventListener("click", () => {
+      const active = $("#shareOpts .on");
+      const days = active ? Number(active.dataset.days) : 7;
+      doShare(days);
+    });
   }
 
   async function uploadFiles(files) {
@@ -475,23 +605,6 @@
     loadFiles(pan.path);
   }
 
-  async function shareFile(item) {
-    try {
-      const data = await api("share", {
-        method: "POST",
-        body: { name: item.name, days: 7, kind: item.kind || "repo", asset_id: item.asset_id, size: item.size },
-      });
-      const link = location.origin + data.url;
-      try {
-        await navigator.clipboard.writeText(link);
-        toast("分享链接已复制，7 天有效");
-      } catch {
-        window.prompt("分享链接（7 天有效）：", link);
-      }
-    } catch (err) {
-      toast(err.message || "生成失败");
-    }
-  }
 
   async function removeFile(item) {
     if (!window.confirm("删除 " + item.name + "？删了就找不回来。")) return;
@@ -526,6 +639,7 @@
 
   function downloadUrl(item) {
     const repo = pan.repo;
+    const full = item.fullPath || item.path;
     if (repo.private) return "/api/raw?path=" + encodeURIComponent(item.path);
     return (
       "https://cdn.jsdelivr.net/gh/" +
@@ -535,7 +649,7 @@
       "@" +
       encodeURIComponent(repo.branch || "main") +
       "/" +
-      item.path.split("/").map(encodeURIComponent).join("/")
+      full.split("/").map(encodeURIComponent).join("/")
     );
   }
 
@@ -599,6 +713,12 @@
     const name = document.createElement("div");
     name.className = "name";
     name.textContent = item.name;
+    name.style.cursor = "pointer";
+    name.title = "点击预览";
+    name.addEventListener("click", (e) => {
+      e.stopPropagation();
+      openPreview(item);
+    });
     const sub = document.createElement("div");
     sub.className = "sub";
     sub.textContent = isDir ? "文件夹" : humanSize(item.size);
@@ -617,7 +737,7 @@
         '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8"><circle cx="18" cy="5" r="3"/><circle cx="6" cy="12" r="3"/><circle cx="18" cy="19" r="3"/><path d="m8.6 10.6 6.8-4.2M8.6 13.4l6.8 4.2"/></svg>';
       sh.addEventListener("click", (e) => {
         e.stopPropagation();
-        shareFolder(item);
+        openShare(item);
       });
       actions.append(sh);
       row.append(actions);
@@ -662,7 +782,7 @@
     sh.title = "生成分享链接";
     sh.innerHTML =
       '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8"><circle cx="18" cy="5" r="3"/><circle cx="6" cy="12" r="3"/><circle cx="18" cy="19" r="3"/><path d="m8.6 10.6 6.8-4.2M8.6 13.4l6.8 4.2"/></svg>';
-    sh.addEventListener("click", () => shareFile(item));
+    sh.addEventListener("click", () => openShare(item));
 
     const del = document.createElement("button");
     del.className = "act";

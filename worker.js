@@ -463,6 +463,7 @@ async function listFiles(request, env) {
       .map((it) => ({
         name: it.name,
         path: it.path.slice(dir.length + 1),
+        fullPath: it.path,
         type: it.type,
         size: it.size || 0,
         sha: it.sha,
@@ -640,7 +641,8 @@ async function createShare(request, env) {
 
   const body = await request.json().catch(() => null);
   const name = safeName(body?.name || "");
-  const days = Math.min(Math.max(Number(body?.days) || 7, 1), 365);
+  const daysRaw = Number(body?.days);
+  const days = Number.isFinite(daysRaw) ? Math.min(Math.max(daysRaw, 0), 3650) : 7;
   if (!name) return json({ error: "bad_name" }, 400);
 
   const kind =
@@ -681,7 +683,7 @@ async function createShare(request, env) {
     .bind(
       token, user.id, path, shareName, size,
       new Date(now).toISOString(),
-      new Date(now + days * 86400000).toISOString(),
+      days > 0 ? new Date(now + days * 86400000).toISOString() : null,
       kind,
       assetId
     )
@@ -709,9 +711,10 @@ function sharePageHtml(row, dir, items) {
   const rows = items
     .map((it) => {
       const isDir = it.type === "dir";
+      const inline = /\.(png|jpe?g|gif|webp|svg|bmp|avif|mp4|webm|mov|m4v)$/i.test(it.name);
       const href = isDir
         ? `${base}?dir=${encodeURIComponent(dir ? dir + "/" + it.name : it.name)}`
-        : `${base}?dir=${encodeURIComponent(dir)}&f=${encodeURIComponent(it.name)}`;
+        : `${base}?dir=${encodeURIComponent(dir)}&f=${encodeURIComponent(it.name)}${inline ? "&v=1" : ""}`;
       const badge = isDir ? "DIR" : (it.name.split(".").pop() || "FILE").slice(0, 4).toUpperCase();
       const meta = isDir ? "文件夹" : humanSize(it.size);
       return `<a class="item" href="${href}">
@@ -808,13 +811,15 @@ async function getShare(token, rest, request, env) {
         headers: githubHeaders(settings.token),
       });
       if (!dl.ok) return json({ error: "not_found" }, 404);
-      return new Response(dl.body, {
-        headers: {
-          "Content-Type": dl.headers.get("Content-Type") || "application/octet-stream",
-          "Content-Disposition": `attachment; filename*=UTF-8''${encodeURIComponent(file)}`,
-          "Cache-Control": "private, no-store",
-        },
-      });
+      const inline = query.get("v") === "1";
+      const headers = {
+        "Content-Type": dl.headers.get("Content-Type") || "application/octet-stream",
+        "Cache-Control": "private, no-store",
+      };
+      if (!inline) {
+        headers["Content-Disposition"] = `attachment; filename*=UTF-8''${encodeURIComponent(file)}`;
+      }
+      return new Response(dl.body, { headers });
     }
     return renderFolderShare(env, settings, row, dir);
   }
@@ -845,8 +850,12 @@ async function proxyRaw(request, env) {
   const settings = await getSettings(env);
   if (!settings.owner) return json({ error: "no_repo" }, 400);
 
-  const path = new URL(request.url).searchParams.get("path");
-  if (!path) return json({ error: "bad_path" }, 400);
+  const url = new URL(request.url);
+  const rel = safeRelPath(url.searchParams.get("path") || "");
+  if (!rel) return json({ error: "bad_path" }, 400);
+
+  const path = `${userDir(user)}/${rel}`;
+  const inline = url.searchParams.get("inline") === "1";
 
   const res = await fetch(githubRawUrl(settings.owner, settings.name, settings.branch, path), {
     headers: githubHeaders(settings.token),
@@ -854,13 +863,14 @@ async function proxyRaw(request, env) {
   if (!res.ok) return json({ error: "fetch_failed", status: res.status }, 502);
 
   const filename = path.split("/").pop() || "download";
-  return new Response(res.body, {
-    headers: {
-      "Content-Type": res.headers.get("Content-Type") || "application/octet-stream",
-      "Content-Disposition": `attachment; filename*=UTF-8''${encodeURIComponent(filename)}`,
-      "Cache-Control": "private, no-store",
-    },
-  });
+  const headers = {
+    "Content-Type": res.headers.get("Content-Type") || "application/octet-stream",
+    "Cache-Control": "private, no-store",
+  };
+  if (!inline) {
+    headers["Content-Disposition"] = `attachment; filename*=UTF-8''${encodeURIComponent(filename)}`;
+  }
+  return new Response(res.body, { headers });
 }
 
 /* ---------- 管理 ---------- */
@@ -927,6 +937,31 @@ async function adminStats(request, env) {
   });
 }
 
+async function previewFile(request, env) {
+  const user = await currentUser(request, env);
+  if (!user) return json({ error: "unauthorized" }, 401);
+
+  const settings = await getSettings(env);
+  if (!settings.owner) return json({ error: "no_repo" }, 400);
+
+  const rel = safeRelPath(new URL(request.url).searchParams.get("path") || "");
+  if (!rel) return json({ error: "bad_path" }, 400);
+
+  const res = await fetch(githubContentsUrl(settings.owner, settings.name, settings.branch, `${userDir(user)}/${rel}`), {
+    headers: githubHeaders(settings.token),
+  });
+  if (!res.ok) return json({ error: "not_found" }, 404);
+
+  const meta = await res.json();
+  if (meta.size > 200 * 1024) return json({ error: "too_large", message: "文件超过 200KB，预览不了" }, 413);
+
+  const raw = atob(String(meta.content || "").replace(/\n/g, ""));
+  const bytes = Uint8Array.from(raw, (c) => c.charCodeAt(0));
+  const text = new TextDecoder("utf-8").decode(bytes);
+
+  return json({ ok: true, name: meta.name, size: meta.size, content: text });
+}
+
 async function health(_request, env) {
   return json({ ok: true, service: "huanxiang", db: Boolean(env.DB), time: new Date().toISOString() });
 }
@@ -945,6 +980,7 @@ const ROUTES = {
   "POST delete": deleteFile,
   "POST share": createShare,
   "GET raw": proxyRaw,
+  "GET preview": previewFile,
   "GET admin/users": adminUsers,
   "POST admin/delete": adminDelete,
   "POST admin/password": adminPassword,

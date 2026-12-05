@@ -880,12 +880,14 @@
     const name = document.createElement("div");
     name.className = "name";
     name.textContent = item.name;
-    name.style.cursor = "pointer";
-    name.title = "点击预览";
-    name.addEventListener("click", (e) => {
-      e.stopPropagation();
-      openPreview(item);
-    });
+    if (item.type !== "dir") {
+      name.style.cursor = "pointer";
+      name.title = "点击预览";
+      name.addEventListener("click", (e) => {
+        e.stopPropagation();
+        openPreview(item);
+      });
+    }
     const sub = document.createElement("div");
     sub.className = "sub";
     sub.textContent = isDir ? "文件夹" : humanSize(item.size);

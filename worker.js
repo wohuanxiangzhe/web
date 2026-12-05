@@ -1423,7 +1423,27 @@ async function fileSharePage(env, settings, row) {
   if (isImg) {
     preview = `<img class="pv" src="?raw=1" alt="">`;
   } else if (isVid) {
-    preview = `<video class="pv" src="?raw=1" controls playsinline></video>`;
+    preview = `<div class="pv-wrap">
+      <div class="pv-loading" id="pvLoading">视频加载中，网络慢的话要等一会儿…</div>
+      <video class="pv" id="pvVideo" src="?raw=1" controls playsinline preload="metadata"></video>
+    </div>
+    <script>
+    (function(){
+      var v = document.getElementById('pvVideo');
+      var l = document.getElementById('pvLoading');
+      if (!v) return;
+      function done(){ if (l) l.style.display = 'none'; }
+      v.addEventListener('loadeddata', done);
+      v.addEventListener('playing', done);
+      v.addEventListener('error', function(){
+        if (l) {
+          l.style.display = 'block';
+          l.className = 'pv-loading err';
+          l.textContent = '视频加载失败。可能是网络太慢，或者这个视频编码浏览器不支持。点下面「下载文件」用本地播放器打开试试。';
+        }
+      });
+    })();
+    </script>`;
   } else if (isTxt && row.kind !== "release" && row.kind !== "multipart") {
     try {
       const res = await fetch(githubContentsUrl(settings.owner, settings.name, settings.branch, row.path), {
@@ -1459,7 +1479,11 @@ body::before{content:"";position:fixed;inset:-30% -20% auto -20%;height:80vh;poi
 h1{font-size:1.35rem;margin:18px 0 6px;letter-spacing:-.02em;word-break:break-all}
 .sub{margin:0 0 18px;color:#8a8a9e;font-size:.84rem}
 .card{background:#fff;border:1px solid #e8e8f0;border-radius:16px;overflow:hidden;box-shadow:0 4px 12px -2px rgba(16,16,40,.06)}
-.pv{display:block;width:100%;max-height:70vh;object-fit:contain;background:#f7f7fb;margin:0}
+.pv-wrap{position:relative;background:#000}
+.pv-loading{position:absolute;inset:0;display:grid;place-items:center;color:#fff;font-size:.84rem;padding:20px;text-align:center;background:rgba(0,0,0,.55);z-index:2}
+.pv-loading.err{color:#fca5a5}
+.pv{display:block;width:100%;max-width:100%;height:auto;max-height:70vh;object-fit:contain;background:#000;margin:0}
+@media(max-width:560px){.pv{max-height:58vh}}
 pre.pv{padding:16px;font-size:.82rem;line-height:1.7;white-space:pre-wrap;word-break:break-word;max-height:70vh;overflow:auto;text-align:left}
 .actions{padding:16px;display:flex;gap:10px}
 .btn{flex:1;display:flex;align-items:center;justify-content:center;gap:8px;padding:13px;border-radius:12px;text-decoration:none;font-size:.92rem;font-weight:600}

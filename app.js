@@ -210,6 +210,7 @@
     });
 
     $("#btnRefresh").addEventListener("click", () => loadFiles(pan.path));
+    $("#btnMkdir").addEventListener("click", makeFolder);
 
     const input = $("#fileInput");
     if (input) {
@@ -382,6 +383,57 @@
     return file;
   }
 
+  function uploadOne(file, dir, onProgress) {
+    return new Promise((resolve, reject) => {
+      const xhr = new XMLHttpRequest();
+      xhr.open("POST", "/api/upload");
+      xhr.upload.onprogress = (e) => {
+        if (e.lengthComputable) onProgress(e.loaded / e.total);
+      };
+      xhr.onload = () => {
+        let data = {};
+        try { data = JSON.parse(xhr.responseText); } catch { data = {}; }
+        if (xhr.status >= 200 && xhr.status < 300) resolve(data);
+        else reject(new Error(data.message || data.error || "上传失败"));
+      };
+      xhr.onerror = () => reject(new Error("网络中断"));
+      const fd = new FormData();
+      fd.append("file", file);
+      fd.append("dir", dir || "");
+      xhr.send(fd);
+    });
+  }
+
+  async function makeFolder() {
+    const name = window.prompt("文件夹名字");
+    if (!name || !name.trim()) return;
+    try {
+      await api("mkdir", { method: "POST", body: { name: name.trim(), dir: pan.path } });
+      toast("文件夹已创建");
+      loadFiles(pan.path);
+    } catch (err) {
+      toast(err.message || "创建失败");
+    }
+  }
+
+  async function shareFolder(item) {
+    try {
+      const data = await api("share", {
+        method: "POST",
+        body: { kind: "folder", dir: item.path, days: 7 },
+      });
+      const link = location.origin + data.url;
+      try {
+        await navigator.clipboard.writeText(link);
+        toast("文件夹分享链接已复制，7 天有效");
+      } catch {
+        window.prompt("文件夹分享链接（7 天有效）：", link);
+      }
+    } catch (err) {
+      toast(err.message || "生成失败");
+    }
+  }
+
   async function uploadFiles(files) {
     const alertBox = $("#uploadAlert");
     alertBox.className = "alert";
@@ -401,10 +453,15 @@
 
       btn.style.opacity = "0.6";
       btn.style.pointerEvents = "none";
-      const fd = new FormData();
-      fd.append("file", file);
+      $("#uploadProgress").hidden = false;
+      $("#upName").textContent = `正在上传 ${raw.name}`;
+      $("#upBar").style.width = "0%";
+
       try {
-        const res = await api("upload", { method: "POST", body: fd });
+        const res = await uploadOne(file, pan.path, (ratio) => {
+          $("#upBar").style.width = Math.round(ratio * 100) + "%";
+        });
+        $("#upBar").style.width = "100%";
         toast(`${res.name} 上传完成${res.replaced ? "（已覆盖）" : ""}`);
       } catch (err) {
         alertBox.textContent = `${raw.name}：${err.message || "上传失败"}`;
@@ -412,6 +469,7 @@
       } finally {
         btn.style.opacity = "";
         btn.style.pointerEvents = "";
+        setTimeout(() => { $("#uploadProgress").hidden = true; }, 400);
       }
     }
     loadFiles(pan.path);
@@ -548,8 +606,24 @@
     row.append(badge, meta);
 
     if (isDir) {
+      const actions = document.createElement("div");
+      actions.className = "actions";
+
+      const sh = document.createElement("button");
+      sh.className = "act";
+      sh.type = "button";
+      sh.title = "分享整个文件夹";
+      sh.innerHTML =
+        '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8"><circle cx="18" cy="5" r="3"/><circle cx="6" cy="12" r="3"/><circle cx="18" cy="19" r="3"/><path d="m8.6 10.6 6.8-4.2M8.6 13.4l6.8 4.2"/></svg>';
+      sh.addEventListener("click", (e) => {
+        e.stopPropagation();
+        shareFolder(item);
+      });
+      actions.append(sh);
+      row.append(actions);
+
       row.addEventListener("click", () => {
-        loadFiles(pan.path ? pan.path + "/" + item.name : item.name);
+        loadFiles(item.path);
       });
       return row;
     }

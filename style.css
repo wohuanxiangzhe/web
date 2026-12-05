@@ -596,3 +596,8 @@ h1, h2, h3 { margin: 0; font-weight: 700; letter-spacing: -0.028em; line-height:
 
 .pill-role.admin { background: var(--brand-soft); color: var(--brand); }
 .pill-role.user { background: #f3f3f9; color: var(--ink-3); }
+
+.upload-progress { margin: 12px 0 16px; }
+.up-name { font-size: 0.78rem; color: var(--ink-3); margin-bottom: 6px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.bar { height: 6px; background: #ededf5; border-radius: 3px; overflow: hidden; }
+.bar span { display: block; height: 100%; width: 0; background: var(--grad); transition: width 0.15s linear; }

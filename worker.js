@@ -60,6 +60,29 @@ function safeName(name) {
 
 const userDir = (user) => `u_${user.id}`;
 
+function safeRelPath(p) {
+  return String(p || "")
+    .split("/")
+    .filter((seg) => seg && seg !== "." && seg !== "..")
+    .map(safeName)
+    .join("/");
+}
+
+const escapeHtml = (str) =>
+  String(str).replace(/[&<>"']/g, (c) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" }[c]));
+
+const humanSize = (bytes) => {
+  if (!bytes) return "0 B";
+  const u = ["B", "KB", "MB", "GB"];
+  let i = 0;
+  let n = bytes;
+  while (n >= 1024 && i < u.length - 1) {
+    n /= 1024;
+    i++;
+  }
+  return (i === 0 ? n : n.toFixed(n < 10 ? 1 : 0)) + " " + u[i];
+};
+
 async function toBase64(file) {
   const buf = await file.arrayBuffer();
   const bytes = new Uint8Array(buf);
@@ -460,6 +483,36 @@ async function listFiles(request, env) {
   return json({ ok: true, path: sub, branch: settings.branch, items });
 }
 
+async function makeDir(request, env) {
+  const user = await currentUser(request, env);
+  if (!user) return json({ error: "unauthorized", message: "请先登录" }, 401);
+
+  const settings = await getSettings(env);
+  if (!settings.owner) return json({ error: "no_repo" }, 400);
+  if (!settings.token) return json({ error: "no_write", message: "资源仓库需要读写 Token" }, 400);
+
+  const body = await request.json().catch(() => null);
+  const name = safeName(body?.name || "");
+  const parent = safeRelPath(body?.dir || "");
+  if (!name) return json({ error: "bad_name", message: "文件夹名不能为空" }, 400);
+
+  const path = `${userDir(user)}/${parent ? parent + "/" : ""}${name}/.gitkeep`;
+  const res = await fetch(
+    `https://api.github.com/repos/${encodeURIComponent(settings.owner)}/${encodeURIComponent(
+      settings.name
+    )}/contents/${path.split("/").map(encodeURIComponent).join("/")}`,
+    {
+      method: "PUT",
+      headers: { ...githubHeaders(settings.token), "Content-Type": "application/json" },
+      body: JSON.stringify({ message: `mkdir ${name}`, content: "", branch: settings.branch }),
+    }
+  );
+
+  if (res.status === 422) return json({ error: "exists", message: "这个文件夹已经存在" }, 409);
+  if (!res.ok) return json({ error: "mkdir_failed", status: res.status }, 502);
+  return json({ ok: true, name });
+}
+
 async function uploadFile(request, env) {
   const user = await currentUser(request, env);
   if (!user) return json({ error: "unauthorized", message: "请先登录" }, 401);
@@ -483,6 +536,8 @@ async function uploadFile(request, env) {
 
   const dir = userDir(user);
   const name = safeName(file.name);
+  const parent = safeRelPath(form.get("dir") || "");
+  const folderPrefix = parent ? parent + "/" : "";
 
   if (file.size > RELEASE_THRESHOLD) {
     try {
@@ -493,7 +548,7 @@ async function uploadFile(request, env) {
     }
   }
 
-  const path = `${dir}/${name}`;
+  const path = `${dir}/${folderPrefix}${name}`;
   const branch = settings.branch;
   const content = await toBase64(file);
 
@@ -588,12 +643,22 @@ async function createShare(request, env) {
   const days = Math.min(Math.max(Number(body?.days) || 7, 1), 365);
   if (!name) return json({ error: "bad_name" }, 400);
 
-  const kind = body?.kind === "release" ? "release" : "repo";
+  const kind =
+    body?.kind === "release" ? "release" : body?.kind === "folder" ? "folder" : "repo";
   let path = "";
   let size = 0;
   let assetId = null;
+  let shareName = name;
 
-  if (kind === "release") {
+  if (kind === "folder") {
+    const rel = safeRelPath(body?.dir || "");
+    path = rel ? `${userDir(user)}/${rel}` : userDir(user);
+    shareName = rel.split("/").pop() || "我的文件";
+    const head = await fetch(githubContentsUrl(settings.owner, settings.name, settings.branch, path), {
+      headers: githubHeaders(settings.token),
+    });
+    if (!head.ok) return json({ error: "not_found", message: "文件夹不存在" }, 404);
+  } else if (kind === "release") {
     assetId = Number(body?.asset_id);
     if (!assetId) return json({ error: "bad_asset" }, 400);
     size = Number(body?.size) || 0;
@@ -614,7 +679,7 @@ async function createShare(request, env) {
      VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?9)`
   )
     .bind(
-      token, user.id, path, name, size,
+      token, user.id, path, shareName, size,
       new Date(now).toISOString(),
       new Date(now + days * 86400000).toISOString(),
       kind,
@@ -625,7 +690,98 @@ async function createShare(request, env) {
   return json({ ok: true, token, url: `/s/${token}`, days });
 }
 
-async function getShare(token, request, env) {
+function sharePageHtml(row, dir, items) {
+  const base = `/s/${row.token}`;
+  const title = escapeHtml(row.name || "分享");
+  const expireText = row.expires_at
+    ? new Date(row.expires_at).toLocaleDateString("zh-CN")
+    : "长期";
+
+  const crumbParts = dir ? dir.split("/").filter(Boolean) : [];
+  let acc = "";
+  const crumbs = crumbParts
+    .map((part) => {
+      acc = acc ? acc + "/" + part : part;
+      return `<a href="${base}?dir=${encodeURIComponent(acc)}">${escapeHtml(part)}</a>`;
+    })
+    .join('<span class="sep">/</span>');
+
+  const rows = items
+    .map((it) => {
+      const isDir = it.type === "dir";
+      const href = isDir
+        ? `${base}?dir=${encodeURIComponent(dir ? dir + "/" + it.name : it.name)}`
+        : `${base}?dir=${encodeURIComponent(dir)}&f=${encodeURIComponent(it.name)}`;
+      const badge = isDir ? "DIR" : (it.name.split(".").pop() || "FILE").slice(0, 4).toUpperCase();
+      const meta = isDir ? "文件夹" : humanSize(it.size);
+      return `<a class="item" href="${href}">
+        <span class="badge">${escapeHtml(badge)}</span>
+        <span class="info"><b>${escapeHtml(it.name)}</b><i>${meta}</i></span>
+        <span class="act">${isDir ? "打开" : "下载"}</span>
+      </a>`;
+    })
+    .join("");
+
+  const empty = `<div class="empty">这个文件夹是空的</div>`;
+
+  return `<!doctype html>
+<html lang="zh-CN"><head><meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover">
+<title>${title} · 幻想分享</title>
+<style>
+*{box-sizing:border-box}
+body{margin:0;background:#fbfbfd;color:#12121a;font-family:-apple-system,BlinkMacSystemFont,"PingFang SC","Noto Sans SC","Microsoft YaHei",sans-serif;line-height:1.6;-webkit-font-smoothing:antialiased}
+body::before{content:"";position:fixed;inset:-30% -20% auto -20%;height:80vh;pointer-events:none;background:radial-gradient(40vw 40vw at 20% 0%,rgba(99,102,241,.12),transparent 62%),radial-gradient(34vw 34vw at 85% 8%,rgba(6,182,212,.1),transparent 62%)}
+.wrap{position:relative;max-width:720px;margin:0 auto;padding:28px 16px 60px}
+.brand{display:inline-flex;align-items:center;gap:8px;font-weight:800;font-size:.92rem;letter-spacing:.04em;color:#4f46e5}
+.mark{width:26px;height:26px;border-radius:8px;background:linear-gradient(120deg,#6366f1,#06b6d4);color:#fff;display:grid;place-items:center;font-size:.76rem}
+h1{font-size:1.5rem;margin:20px 0 6px;letter-spacing:-.02em;word-break:break-all}
+.sub{margin:0 0 20px;color:#8a8a9e;font-size:.84rem}
+.crumbs{font-size:.84rem;color:#8a8a9e;margin-bottom:12px}
+.crumbs a{color:#4f46e5;text-decoration:none}
+.crumbs .sep{margin:0 6px;opacity:.5}
+.list{background:#fff;border:1px solid #e8e8f0;border-radius:16px;overflow:hidden;box-shadow:0 4px 12px -2px rgba(16,16,40,.06)}
+.item{display:flex;align-items:center;gap:12px;padding:13px 16px;border-bottom:1px solid #e8e8f0;text-decoration:none;color:inherit;transition:background .15s}
+.item:last-child{border-bottom:0}
+.item:hover{background:#fafaff}
+.badge{flex:none;width:38px;height:38px;border-radius:10px;background:linear-gradient(135deg,#6366f1,#06b6d4);color:#fff;display:grid;place-items:center;font-size:.56rem;font-weight:800;letter-spacing:.03em}
+.info{flex:1;min-width:0;display:flex;flex-direction:column}
+.info b{font-size:.92rem;font-weight:500;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+.info i{font-size:.74rem;color:#8a8a9e;font-style:normal;margin-top:1px}
+.act{flex:none;font-size:.82rem;color:#4f46e5;font-weight:600}
+.empty{padding:50px 20px;text-align:center;color:#8a8a9e;font-size:.88rem}
+.foot{margin-top:22px;text-align:center;color:#b4b4c4;font-size:.74rem}
+</style></head>
+<body><div class="wrap">
+  <div class="brand"><span class="mark">幻</span>幻想 · 分享</div>
+  <h1>${title}</h1>
+  <p class="sub">共 ${items.length} 项 · 有效期至 ${expireText}</p>
+  ${dir ? `<div class="crumbs"><a href="${base}">全部文件</a><span class="sep">/</span>${crumbs}</div>` : ""}
+  <div class="list">${rows || empty}</div>
+  <div class="foot">由幻想分享 · 点条目直接下载</div>
+</div></body></html>`;
+}
+
+async function renderFolderShare(env, settings, row, dir) {
+  const target = dir ? `${row.path}/${dir}` : row.path;
+  const res = await fetch(githubContentsUrl(settings.owner, settings.name, settings.branch, target), {
+    headers: githubHeaders(settings.token),
+  });
+
+  let items = [];
+  if (res.ok) {
+    const data = await res.json();
+    items = (Array.isArray(data) ? data : [data])
+      .filter((it) => it && (it.type === "file" || it.type === "dir") && it.name !== ".gitkeep")
+      .sort((a, b) => (a.type === b.type ? a.name.localeCompare(b.name, "zh-CN") : a.type === "dir" ? -1 : 1));
+  }
+
+  return new Response(sharePageHtml(row, dir, items), {
+    headers: { "Content-Type": "text/html; charset=utf-8", "Cache-Control": "no-store" },
+  });
+}
+
+async function getShare(token, rest, request, env) {
   const row = await env.DB.prepare(
     `SELECT token, path, name, expires_at, kind, asset_id FROM shares WHERE token = ?1`
   )
@@ -639,6 +795,29 @@ async function getShare(token, request, env) {
 
   const settings = await getSettings(env);
   if (!settings.owner) return json({ error: "no_repo" }, 400);
+
+  const query = new URL(request.url).searchParams;
+  const dir = safeRelPath(query.get("dir") || "");
+  const fileRaw = query.get("f") || "";
+  const file = fileRaw ? safeName(fileRaw) : "";
+
+  if (row.kind === "folder") {
+    if (file) {
+      const target = `${row.path}${dir ? "/" + dir : ""}/${file}`;
+      const dl = await fetch(githubRawUrl(settings.owner, settings.name, settings.branch, target), {
+        headers: githubHeaders(settings.token),
+      });
+      if (!dl.ok) return json({ error: "not_found" }, 404);
+      return new Response(dl.body, {
+        headers: {
+          "Content-Type": dl.headers.get("Content-Type") || "application/octet-stream",
+          "Content-Disposition": `attachment; filename*=UTF-8''${encodeURIComponent(file)}`,
+          "Cache-Control": "private, no-store",
+        },
+      });
+    }
+    return renderFolderShare(env, settings, row, dir);
+  }
 
   let res;
   if (row.kind === "release") {
@@ -761,6 +940,7 @@ const ROUTES = {
   "GET site": getSite,
   "POST site": saveSite,
   "GET files": listFiles,
+  "POST mkdir": makeDir,
   "POST upload": uploadFile,
   "POST delete": deleteFile,
   "POST share": createShare,
@@ -776,10 +956,11 @@ async function handleApi(request, env) {
   const { pathname } = new URL(request.url);
 
   if (pathname.startsWith("/s/")) {
-    const token = pathname.slice(3).split("/")[0];
+    const parts = pathname.slice(3).split("/");
+    const token = parts[0];
     if (!env.DB) return json({ error: "no_db" }, 503);
     try {
-      return await getShare(token, request, env);
+      return await getShare(token, parts.slice(1).join("/"), request, env);
     } catch (err) {
       return json({ error: "server_error", message: String(err) }, 500);
     }

@@ -80,10 +80,15 @@
         上传文件
         <input type="file" id="fileInput" multiple hidden>
       </label>
+      <button class="btn btn-ghost btn-sm" id="btnMkdir" type="button">新建文件夹</button>
       <button class="btn btn-ghost btn-sm" id="btnAdminEdit" type="button" hidden>设置资源库</button>
       <a class="btn btn-ghost btn-sm" href="/admin.html" id="btnAdminPage" hidden>管理</a>
     </div>
     <div class="alert" id="uploadAlert" role="alert"></div>
+    <div class="upload-progress" id="uploadProgress" hidden>
+      <div class="up-name" id="upName">—</div>
+      <div class="bar"><span id="upBar"></span></div>
+    </div>
 
     <div class="pan-toolbar">
       <label class="search">

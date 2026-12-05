@@ -1535,11 +1535,23 @@ async function fileSharePage(env, settings, row) {
       play.addEventListener('click', toggle);
       v.addEventListener('click', toggle);
 
-      track.addEventListener('click', function(e){
+      var dragging = false;
+      function seekTo(clientX){
         var r = track.getBoundingClientRect();
-        var ratio = Math.min(1, Math.max(0, (e.clientX - r.left) / r.width));
+        var ratio = Math.min(1, Math.max(0, (clientX - r.left) / r.width));
         if (v.duration) v.currentTime = ratio * v.duration;
+      }
+      track.addEventListener('pointerdown', function(e){
+        dragging = true;
+        try { track.setPointerCapture(e.pointerId); } catch (err) {}
+        seekTo(e.clientX);
+        e.preventDefault();
       });
+      track.addEventListener('pointermove', function(e){
+        if (dragging) seekTo(e.clientX);
+      });
+      track.addEventListener('pointerup', function(){ dragging = false; });
+      track.addEventListener('pointercancel', function(){ dragging = false; });
 
       full.addEventListener('click', function(){
         if (document.fullscreenElement) document.exitFullscreen();

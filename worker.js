@@ -2330,6 +2330,47 @@ async function adminPassword(request, env) {
   return json({ ok: true });
 }
 
+async function repoUsage(settings, useBackup) {
+  const r = repoFor(settings, useBackup);
+  if (!r.owner) return { bytes: 0, files: 0, releases: 0, releaseFiles: 0 };
+
+  let bytes = 0;
+  try {
+    const info = await fetch(
+      `https://api.github.com/repos/${encodeURIComponent(r.owner)}/${encodeURIComponent(r.name)}`,
+      { headers: githubHeaders(r.token) }
+    );
+    if (info.ok) {
+      const d = await info.json();
+      bytes = (Number(d.size) || 0) * 1024;
+    }
+  } catch {
+    /* 忽略 */
+  }
+
+  let releases = 0;
+  let releaseFiles = 0;
+  try {
+    const rel = await fetch(
+      `https://api.github.com/repos/${encodeURIComponent(r.owner)}/${encodeURIComponent(r.name)}/releases?per_page=20`,
+      { headers: githubHeaders(r.token) }
+    );
+    if (rel.ok) {
+      const list = await rel.json();
+      for (const item of Array.isArray(list) ? list : []) {
+        for (const a of item.assets || []) {
+          releases += Number(a.size) || 0;
+          releaseFiles++;
+        }
+      }
+    }
+  } catch {
+    /* 忽略 */
+  }
+
+  return { bytes, releases, releaseFiles };
+}
+
 async function adminStats(request, env) {
   const user = await currentUser(request, env);
   if (!isAdmin(user)) return json({ error: "forbidden" }, 403);
@@ -2345,6 +2386,10 @@ async function adminStats(request, env) {
     repo2: settings.owner2
       ? { owner: settings.owner2, name: settings.name2, branch: settings.branch2 }
       : null,
+    usage: {
+      main: await repoUsage(settings, false),
+      backup: settings.owner2 ? await repoUsage(settings, true) : null,
+    },
   });
 }
 

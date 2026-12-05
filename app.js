@@ -109,6 +109,24 @@
 
   /* ---------- 登录 / 注册 ---------- */
 
+  async function getFingerprint() {
+    try {
+      const raw = [
+        navigator.userAgent,
+        navigator.language,
+        screen.width,
+        screen.height,
+        screen.colorDepth,
+        new Date().getTimezoneOffset(),
+        navigator.hardwareConcurrency || 0,
+      ].join("|");
+      const buf = await crypto.subtle.digest("SHA-256", new TextEncoder().encode(raw));
+      return [...new Uint8Array(buf)].slice(0, 8).map((b) => b.toString(16).padStart(2, "0")).join("");
+    } catch {
+      return "";
+    }
+  }
+
   function initAuth() {
     const form = $("#authForm");
     if (!form) return;
@@ -132,6 +150,8 @@
       sub.textContent = isReg ? "注册后直接进入资源库" : "登录后进入资源库";
       submit.textContent = isReg ? "注册并进入" : "登录";
       confirmField.hidden = !isReg;
+      const agreeField = $("#agreeField");
+      if (agreeField) agreeField.hidden = !isReg;
       $("#password").autocomplete = isReg ? "new-password" : "current-password";
       foot.innerHTML = isReg
         ? '已经有账号了？<a href="#" id="switchLink" style="color:var(--brand);font-weight:600">去登录</a>'
@@ -168,16 +188,19 @@
       if (username.length < 2) return showAlert("用户名至少 2 个字符");
       if (password.length < 6) return showAlert("密码至少 6 位");
       if (mode === "register" && $("#confirm").value !== password) return showAlert("两次输入的密码不一样");
+      if (mode === "register") {
+        const agree = $("#agree");
+        if (agree && !agree.checked) return showAlert("请先勾选承诺");
+      }
 
       submit.disabled = true;
       const label = submit.textContent;
       submit.textContent = mode === "register" ? "注册中…" : "登录中…";
 
       try {
-        await api(mode === "register" ? "register" : "login", {
-          method: "POST",
-          body: { username, password },
-        });
+        const payload = { username, password };
+        if (mode === "register") payload.fingerprint = await getFingerprint();
+        await api(mode === "register" ? "register" : "login", { method: "POST", body: payload });
         location.href = "/pan.html";
       } catch (err) {
         showAlert(err.message || "出错了，再试一次");
@@ -1351,7 +1374,41 @@
         }
       });
 
-      actions.append(pw, del);
+      const ban = document.createElement("button");
+      ban.className = "btn btn-ghost btn-sm";
+      ban.type = "button";
+      ban.textContent = Number(u.banned) === 1 ? "解封" : "封禁";
+      ban.addEventListener("click", async () => {
+        const banning = Number(u.banned) !== 1;
+        if (banning && !window.confirm(`封禁 ${u.username}？他会立刻掉线，无法再登录。`)) return;
+        try {
+          await api("admin/ban", {
+            method: "POST",
+            body: { id: u.id, action: banning ? "ban" : "unban", target: "user" },
+          });
+          toast(banning ? "已封禁" : "已解封");
+          loadUsers();
+        } catch (err) {
+          toast(err.message || "操作失败");
+        }
+      });
+
+      const banIp = document.createElement("button");
+      banIp.className = "btn btn-ghost btn-sm";
+      banIp.type = "button";
+      banIp.textContent = "封IP";
+      banIp.addEventListener("click", async () => {
+        if (!window.confirm(`封禁 ${u.username} 当前使用的 IP？这个 IP 下所有人都进不来。`)) return;
+        try {
+          await api("admin/ban", { method: "POST", body: { id: u.id, action: "ban", target: "ip" } });
+          toast("IP 已封禁");
+          loadUsers();
+        } catch (err) {
+          toast(err.message || "封禁失败");
+        }
+      });
+
+      actions.append(pw, ban, banIp, del);
       row.append(meta, role, actions);
       box.append(row);
     });

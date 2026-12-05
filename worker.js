@@ -1175,11 +1175,12 @@ async function createShare(request, env) {
   }
 
   const code = String(body?.code || "").trim().slice(0, 8);
+  const note = String(body?.note || "").trim().slice(0, 100);
   const token = randomHex(9);
   const now = Date.now();
   await env.DB.prepare(
-    `INSERT INTO shares (token, user_id, path, name, size, created_at, expires_at, kind, asset_id, code)
-     VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?9, ?10)`
+    `INSERT INTO shares (token, user_id, path, name, size, created_at, expires_at, kind, asset_id, code, note)
+     VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?9, ?10, ?11)`
   )
     .bind(
       token, user.id, path, shareName, size,
@@ -1187,7 +1188,8 @@ async function createShare(request, env) {
       days > 0 ? new Date(now + days * 86400000).toISOString() : null,
       kind,
       assetId,
-      code || null
+      code || null,
+      note || null
     )
     .run();
 
@@ -1418,9 +1420,65 @@ async function fileSharePage(env, settings, row) {
   const isImg = /\.(png|jpe?g|gif|webp|svg|bmp|avif)$/i.test(name);
   const isVid = /\.(mp4|webm|mov|m4v)$/i.test(name);
   const isTxt = /\.(txt|md|json|js|css|html|htm|xml|csv|log|yml|yaml|ini|conf|sh|py|ts)$/i.test(name);
+  const isZip = /\.zip$/i.test(name);
 
   let preview = "";
-  if (isImg) {
+  if (isZip) {
+    preview = `<div class="zip-box" id="zipBox">正在读取压缩包…</div>
+    <script>
+    (async function(){
+      var box = document.getElementById('zipBox');
+      try {
+        if (!window.JSZip) {
+          await new Promise(function(r){
+            var sc = document.createElement('script');
+            sc.src = 'https://cdn.jsdelivr.net/npm/jszip@3.10.1/dist/jszip.min.js';
+            sc.onload = r; sc.onerror = r;
+            document.head.append(sc);
+          });
+        }
+        if (!window.JSZip) throw new Error('解析库加载失败，检查网络');
+        var res = await fetch('?raw=1');
+        if (!res.ok) throw new Error('HTTP ' + res.status);
+        var buf = await res.arrayBuffer();
+        var zip = await JSZip.loadAsync(buf);
+        var files = [];
+        zip.forEach(function(p, e){ if (!e.dir) files.push({ p: p, e: e }); });
+        if (!files.length) { box.textContent = '压缩包是空的'; return; }
+        box.innerHTML = '';
+        var head = document.createElement('p');
+        head.className = 'zip-head';
+        head.textContent = '共 ' + files.length + ' 个文件 · 点右边下载单个';
+        box.append(head);
+        files.slice(0, 300).forEach(function(f){
+          var row = document.createElement('div');
+          row.className = 'zip-row';
+          var nm = document.createElement('span');
+          nm.className = 'zip-name';
+          nm.textContent = f.p;
+          var btn = document.createElement('button');
+          btn.className = 'zip-btn';
+          btn.textContent = '下载';
+          btn.onclick = async function(){
+            try {
+              var blob = await f.e.async('blob');
+              var url = URL.createObjectURL(blob);
+              var a = document.createElement('a');
+              a.href = url;
+              a.download = f.p.split('/').pop() || 'file';
+              a.click();
+              setTimeout(function(){ URL.revokeObjectURL(url); }, 30000);
+            } catch (err) { alert('提取失败'); }
+          };
+          row.append(nm, btn);
+          box.append(row);
+        });
+      } catch (e) {
+        box.textContent = '读取失败：' + (e.message || '压缩包可能损坏或加密');
+      }
+    })();
+    </script>`;
+  } else if (isImg) {
     preview = `<img class="pv" src="?raw=1" alt="">`;
   } else if (isVid) {
     preview = `<div class="player" id="player">

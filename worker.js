@@ -347,6 +347,73 @@ async function fetchReleaseAsset(env, settings, assetId) {
   );
 }
 
+/* ---------- 邮箱验证码 ---------- */
+
+const mailEnabled = (env) =>
+  Boolean((env.RESEND_API_KEY || env.BREVO_API_KEY) && env.MAIL_FROM);
+
+async function sendMail(env, to, code) {
+  const from = env.MAIL_FROM || "";
+  const html = `<div style="font-family:system-ui,sans-serif;padding:24px">
+    <p style="font-size:15px;color:#333">你的注册验证码：</p>
+    <p style="font-size:30px;font-weight:700;letter-spacing:6px;color:#4f46e5">${code}</p>
+    <p style="font-size:13px;color:#888">5 分钟内有效。不是你本人操作请忽略。</p>
+  </div>`;
+
+  if (env.RESEND_API_KEY) {
+    const res = await fetch("https://api.resend.com/emails", {
+      method: "POST",
+      headers: { Authorization: `Bearer ${env.RESEND_API_KEY}`, "Content-Type": "application/json" },
+      body: JSON.stringify({ from, to: [to], subject: "幻想 · 注册验证码", html }),
+    });
+    return res.ok;
+  }
+
+  if (env.BREVO_API_KEY) {
+    const res = await fetch("https://api.brevo.com/v3/smtp/email", {
+      method: "POST",
+      headers: { "api-key": env.BREVO_API_KEY, "Content-Type": "application/json" },
+      body: JSON.stringify({
+        sender: { name: "幻想", email: from },
+        to: [{ email: to }],
+        subject: "幻想 · 注册验证码",
+        htmlContent: html,
+      }),
+    });
+    return res.ok;
+  }
+  return false;
+}
+
+async function sendCode(request, env) {
+  const body = await request.json().catch(() => null);
+  const email = String(body?.email || "").trim().toLowerCase();
+  if (!/^[^@\s]+@[^@\s]+\.[^@\s]+$/.test(email)) {
+    return json({ error: "bad_email", message: "邮箱格式不对" }, 400);
+  }
+  if (!mailEnabled(env)) {
+    return json({ error: "mail_off", message: "站长还没配置邮件服务" }, 503);
+  }
+
+  const last = await env.DB.prepare(`SELECT sent_at FROM codes WHERE email = ?1`).bind(email).first();
+  if (last && Date.now() - new Date(last.sent_at).getTime() < 60000) {
+    return json({ error: "too_fast", message: "刚发过，等一分钟再试" }, 429);
+  }
+
+  const code = String(Math.floor(100000 + Math.random() * 900000));
+  const now = Date.now();
+  await env.DB.prepare(
+    `INSERT INTO codes (email, code, expires_at, sent_at) VALUES (?1, ?2, ?3, ?4)
+     ON CONFLICT(email) DO UPDATE SET code = excluded.code, expires_at = excluded.expires_at, sent_at = excluded.sent_at`
+  )
+    .bind(email, code, new Date(now + 300000).toISOString(), new Date(now).toISOString())
+    .run();
+
+  const ok = await sendMail(env, email, code);
+  if (!ok) return json({ error: "send_failed", message: "邮件发送失败，检查邮件服务配置" }, 502);
+  return json({ ok: true, message: "验证码已发送" });
+}
+
 /* ---------- 配额（每月改大文件次数） ---------- */
 
 const monthKey = () => new Date().toISOString().slice(0, 7);
@@ -394,6 +461,24 @@ async function register(request, env) {
   const password = String(body?.password || "");
   const fingerprint = String(body?.fingerprint || "").trim().slice(0, 64);
   const clientIp = await ipHash(request);
+  const email = String(body?.email || "").trim().toLowerCase();
+  const mailCode = String(body?.code || "").trim();
+
+  if (mailEnabled(env)) {
+    if (!email || !mailCode) {
+      return json({ error: "need_code", message: "需要邮箱和验证码" }, 400);
+    }
+    const row = await env.DB.prepare(`SELECT code, expires_at FROM codes WHERE email = ?1`)
+      .bind(email)
+      .first();
+    if (!row || row.code !== mailCode) {
+      return json({ error: "bad_code", message: "验证码不对" }, 400);
+    }
+    if (new Date(row.expires_at) < new Date()) {
+      return json({ error: "code_expired", message: "验证码过期了，重新获取" }, 400);
+    }
+    await env.DB.prepare(`DELETE FROM codes WHERE email = ?1`).bind(email).run();
+  }
 
   if (!/^[\w\u4e00-\u9fa5-]{2,20}$/u.test(username)) {
     return json({ error: "bad_username", message: "用户名 2-20 位，只能用中文、字母、数字、下划线、横线" }, 400);
@@ -430,10 +515,10 @@ async function register(request, env) {
   const salt = randomHex(16);
   const hash = await hashPassword(password, salt);
   const res = await env.DB.prepare(
-    `INSERT INTO users (username, salt, hash, role, created_at, ip_hash, fingerprint)
-     VALUES (?1, ?2, ?3, 'user', ?4, ?5, ?6)`
+    `INSERT INTO users (username, salt, hash, role, created_at, ip_hash, fingerprint, email)
+     VALUES (?1, ?2, ?3, 'user', ?4, ?5, ?6, ?7)`
   )
-    .bind(username, salt, hash, new Date().toISOString(), clientIp, fingerprint)
+    .bind(username, salt, hash, new Date().toISOString(), clientIp, fingerprint, email || null)
     .run();
 
   const id = res.meta.last_row_id;
@@ -1532,15 +1617,24 @@ async function getShare(token, rest, request, env) {
     });
   }
 
+  const upstream = githubHeaders(settings.token);
+  const range = request.headers.get("Range");
+  if (range) upstream.Range = range;
+
   let res;
   if (row.kind === "release") {
-    res = await fetchReleaseAsset(env, settings, row.asset_id);
+    res = await fetch(
+      `https://api.github.com/repos/${encodeURIComponent(settings.owner)}/${encodeURIComponent(
+        settings.name
+      )}/releases/assets/${row.asset_id}`,
+      { headers: { ...upstream, Accept: "application/octet-stream" } }
+    );
   } else {
     res = await fetch(githubRawUrl(settings.owner, settings.name, settings.branch, row.path), {
-      headers: githubHeaders(settings.token),
+      headers: upstream,
     });
   }
-  if (!res.ok) return json({ error: "fetch_failed", status: res.status }, 502);
+  if (!res.ok && res.status !== 206) return json({ error: "fetch_failed", status: res.status }, 502);
 
   const headers = {
     "Content-Type": guessMime(row.name, res.headers.get("Content-Type")),
@@ -1900,12 +1994,19 @@ async function adminSetQuota(request, env) {
 }
 
 async function health(_request, env) {
-  return json({ ok: true, service: "huanxiang", db: Boolean(env.DB), time: new Date().toISOString() });
+  return json({
+    ok: true,
+    service: "huanxiang",
+    db: Boolean(env.DB),
+    mail: mailEnabled(env),
+    time: new Date().toISOString(),
+  });
 }
 /* ---------- router ---------- */
 
 const ROUTES = {
   "POST register": register,
+  "POST send-code": sendCode,
   "POST login": login,
   "POST logout": logout,
   "GET me": me,

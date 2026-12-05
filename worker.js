@@ -1420,39 +1420,29 @@ async function fileSharePage(env, settings, row) {
   const isImg = /\.(png|jpe?g|gif|webp|svg|bmp|avif)$/i.test(name);
   const isVid = /\.(mp4|webm|mov|m4v)$/i.test(name);
   const isTxt = /\.(txt|md|json|js|css|html|htm|xml|csv|log|yml|yaml|ini|conf|sh|py|ts)$/i.test(name);
-  const isZip = /\.zip$/i.test(name);
+  const isZip = /\.(zip|7z|rar|tar|gz|tgz|bz2|xz)$/i.test(name);
 
   let preview = "";
   if (isZip) {
     preview = `<div class="zip-preview" id="zipPreview" style="display:none"></div><div class="zip-box" id="zipBox">正在读取压缩包…</div>
-    <script>
+    <script type="module">
     (async function(){
       var box = document.getElementById('zipBox');
       try {
-        if (!window.JSZip) {
-          await new Promise(function(r){
-            var sc = document.createElement('script');
-            sc.src = '/jszip.min.js';
-            sc.onload = r; sc.onerror = r;
-            document.head.append(sc);
-          });
-        }
-        if (!window.JSZip) throw new Error('解析库加载失败，检查网络');
+        var mod = await import('/libarchive.js');
+        mod.Archive.init({ workerUrl: '/worker-bundle.js' });
         var res = await fetch('?raw=1');
         if (!res.ok) throw new Error('HTTP ' + res.status);
-        var buf = await res.arrayBuffer();
-        var zip = await JSZip.loadAsync(buf);
-        var files = [];
-        zip.forEach(function(p, e){ if (!e.dir) files.push({ p: p, e: e }); });
+        var blob = await res.blob();
+        var archive = await mod.Archive.open(new File([blob], 'archive'));
+        var entries = await archive.getFilesArray();
+        var files = (entries || []).filter(function(e){ return e && e.file; });
+
         if (!files.length) { box.textContent = '压缩包是空的'; return; }
         box.innerHTML = '';
-        var head = document.createElement('p');
-        head.className = 'zip-head';
-        head.textContent = '共 ' + files.length + ' 个文件 · 点右边下载单个';
-        box.append(head);
+
         var pv = document.getElementById('zipPreview');
         function showPreview(kind, src, text){
-          if (!pv) return;
           pv.style.display = 'block';
           pv.innerHTML = '';
           var head = document.createElement('div');
@@ -1465,7 +1455,6 @@ async function fileSharePage(env, settings, row) {
           close.onclick = function(){ pv.style.display = 'none'; pv.innerHTML = ''; };
           head.append(t, close);
           pv.append(head);
-
           if (kind === 'img') {
             var img = document.createElement('img');
             img.src = src;
@@ -1473,9 +1462,7 @@ async function fileSharePage(env, settings, row) {
             pv.append(img);
           } else if (kind === 'video') {
             var vd = document.createElement('video');
-            vd.src = src;
-            vd.controls = true;
-            vd.playsInline = true;
+            vd.src = src; vd.controls = true; vd.playsInline = true;
             vd.style.cssText = 'display:block;width:100%;max-height:50vh;background:#000;border-radius:10px';
             pv.append(vd);
           } else {
@@ -1486,24 +1473,30 @@ async function fileSharePage(env, settings, row) {
           }
         }
 
+        var head2 = document.createElement('p');
+        head2.className = 'zip-head';
+        head2.textContent = '共 ' + files.length + ' 个文件 · 点文件名预览，右边下载';
+        box.append(head2);
+
         files.slice(0, 300).forEach(function(f){
+          var full = (f.path || '') + (f.file.name || '');
           var row = document.createElement('div');
           row.className = 'zip-row';
-
           var nm = document.createElement('span');
           nm.className = 'zip-name';
-          nm.textContent = f.p;
+          nm.textContent = full;
           nm.style.cursor = 'pointer';
           nm.onclick = async function(){
-            var ext = (f.p.split('.').pop() || '').toLowerCase();
+            var ext = (full.split('.').pop() || '').toLowerCase();
             try {
               if (/^(png|jpe?g|gif|webp|svg|bmp|avif)$/.test(ext)) {
-                showPreview('img', URL.createObjectURL(await f.e.async('blob')));
+                showPreview('img', URL.createObjectURL(await f.file.extract()));
               } else if (/^(mp4|webm|mov|m4v)$/.test(ext)) {
-                showPreview('video', URL.createObjectURL(await f.e.async('blob')));
+                showPreview('video', URL.createObjectURL(await f.file.extract()));
               } else if (/^(txt|md|json|js|css|html|csv|log|xml|yml|yaml)$/.test(ext)) {
-                var txt = await f.e.async('string');
-                if (txt.length > 200000) txt = txt.slice(0, 200000) + '\n\n…（文件太大，只显示前 200KB）';
+                var file = await f.file.extract();
+                var txt = await file.text();
+                if (txt.length > 200000) txt = txt.slice(0, 200000) + '\n\n…（只显示前 200KB）';
                 showPreview('text', null, txt);
               } else {
                 nm.title = '这个类型不支持预览，点右边下载';
@@ -1512,17 +1505,16 @@ async function fileSharePage(env, settings, row) {
               alert('读取失败：' + (err.message || ''));
             }
           };
-
           var btn = document.createElement('button');
           btn.className = 'zip-btn';
           btn.textContent = '下载';
           btn.onclick = async function(){
             try {
-              var blob = await f.e.async('blob');
-              var url = URL.createObjectURL(blob);
+              var file = await f.file.extract();
+              var url = URL.createObjectURL(file);
               var a = document.createElement('a');
               a.href = url;
-              a.download = f.p.split('/').pop() || 'file';
+              a.download = f.file.name || 'file';
               a.click();
               setTimeout(function(){ URL.revokeObjectURL(url); }, 30000);
             } catch (err) { alert('提取失败'); }
@@ -1531,7 +1523,7 @@ async function fileSharePage(env, settings, row) {
           box.append(row);
         });
       } catch (e) {
-        box.textContent = '读取失败：' + (e.message || '压缩包可能损坏或加密');
+        box.textContent = '读取失败：' + (e.message || '压缩包可能损坏、加密或格式不支持');
       }
     })();
     </script>`;

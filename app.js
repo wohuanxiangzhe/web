@@ -566,6 +566,23 @@
     loadFiles(pan.path);
   }
 
+  const MEDIA_MIME = {
+    mp4: "video/mp4", m4v: "video/mp4", webm: "video/webm", mov: "video/quicktime",
+    mp3: "audio/mpeg", wav: "audio/wav", m4a: "audio/mp4", ogg: "audio/ogg",
+  };
+  const mediaMime = (name) => {
+    const e = name.split(".").pop().toLowerCase();
+    return MEDIA_MIME[e] || "video/mp4";
+  };
+
+  let previewBlobUrl = null;
+  function releasePreviewBlob() {
+    if (previewBlobUrl) {
+      URL.revokeObjectURL(previewBlobUrl);
+      previewBlobUrl = null;
+    }
+  }
+
   const IMG_RE = /\.(png|jpe?g|gif|webp|svg|bmp|avif)$/i;
   const VID_RE = /\.(mp4|webm|mov|m4v)$/i;
   const TXT_RE = /\.(txt|md|json|js|css|html|htm|xml|csv|log|yml|yaml|ini|conf|sh|py|ts)$/i;
@@ -598,19 +615,30 @@
       img.alt = item.name;
       box.append(img);
     } else if (VID_RE.test(item.name)) {
-      const v = document.createElement("video");
-      v.src = inlineUrl(item);
-      v.controls = true;
-      v.playsInline = true;
-      v.preload = "metadata";
-      v.addEventListener("error", () => {
-        const hint = document.createElement("p");
-        hint.style.cssText = "color:#dc2626;font-size:.84rem;margin:10px 0 0;line-height:1.7";
-        hint.textContent =
-          "浏览器加载失败。可能是文件在上传时损坏，或者格式不被支持。点下载看看文件大小对不对——如果是 0 字节或者比原文件小很多，就是传坏了，删掉重传。";
-        box.append(hint);
-      });
-      box.append(v);
+      box.textContent = "正在下载视频，完成后自动播放…";
+      try {
+        const res = await fetch(inlineUrl(item));
+        if (!res.ok) throw new Error("HTTP " + res.status);
+        const buf = await res.arrayBuffer();
+        releasePreviewBlob();
+        previewBlobUrl = URL.createObjectURL(new Blob([buf], { type: mediaMime(item.name) }));
+
+        const v = document.createElement("video");
+        v.src = previewBlobUrl;
+        v.controls = true;
+        v.playsInline = true;
+        v.addEventListener("error", () => {
+          const hint = document.createElement("p");
+          hint.style.cssText = "color:#dc2626;font-size:.84rem;margin:10px 0 0;line-height:1.7";
+          hint.textContent =
+            "文件已经完整下载到浏览器，但解码失败。这说明视频编码不被支持——iPhone 拍的 HEVC/H.265 最常见。用剪映或格式工厂转成 H.264 的 MP4 再传。";
+          box.append(hint);
+        });
+        box.textContent = "";
+        box.append(v);
+      } catch (err) {
+        box.textContent = "加载失败：" + (err.message || "网络错误");
+      }
     } else if (TXT_RE.test(item.name)) {
       box.textContent = "加载中…";
       try {
@@ -777,8 +805,13 @@
     const sh = $("#shareModal");
     if (!pv || !sh) return;
 
-    $("#pvClose").addEventListener("click", () => { pv.hidden = true; $("#pvBody").textContent = ""; });
-    pv.addEventListener("click", (e) => { if (e.target === pv) { pv.hidden = true; $("#pvBody").textContent = ""; } });
+    const closePreview = () => {
+      pv.hidden = true;
+      $("#pvBody").textContent = "";
+      releasePreviewBlob();
+    };
+    $("#pvClose").addEventListener("click", closePreview);
+    pv.addEventListener("click", (e) => { if (e.target === pv) closePreview(); });
 
     $("#shareCancel").addEventListener("click", () => { sh.hidden = true; });
 

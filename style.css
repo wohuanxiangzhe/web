@@ -1143,7 +1143,31 @@ body.dark {
 
 body.dark::before { opacity: 0.32; }
 
-body.dark .nav.scrolled { background: rgba(11, 11, 16, 0.82); }
+body.dark .nav {
+  background: rgba(11, 11, 16, 0.72);
+  border-bottom-color: rgba(255, 255, 255, 0.06);
+}
+
+body.dark .nav.scrolled {
+  background: rgba(11, 11, 16, 0.9);
+  border-bottom-color: var(--line);
+}
+
+body.dark .brand-mark { box-shadow: 0 6px 16px -6px rgba(99, 102, 241, 0.5); }
+
+body.dark .hero-note,
+body.dark .foot-note,
+body.dark .foot-fine { color: #6b6980; }
+
+body.dark .eyebrow { background: rgba(99, 102, 241, 0.16); color: #a5b4fc; }
+
+body.dark .step,
+body.dark .step b.num { background: var(--surface); }
+
+body.dark .step b.num { background: rgba(99, 102, 241, 0.16); color: #a5b4fc; }
+
+body.dark .hero p.lead,
+body.dark .section-sub { color: var(--ink-2); }
 body.dark .card,
 body.dark .panel,
 body.dark .composer,

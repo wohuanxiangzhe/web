@@ -7,6 +7,10 @@ const SESSION_SECONDS = 30 * 24 * 3600;
 const PBKDF2_ITERATIONS = 10000;
 // Worker 免费计划内存 128MB，文件要转 base64，30MB 是安全上限
 const MAX_UPLOAD = 30 * 1024 * 1024;
+// 超过这个大小改走 GitHub Releases（二进制直传，不经过 base64）
+const RELEASE_THRESHOLD = 15 * 1024 * 1024;
+const MAX_RELEASE_UPLOAD = 90 * 1024 * 1024;
+const RELEASE_TAG = "huanxiang-files";
 
 const json = (data, status = 200, headers = {}) =>
   new Response(JSON.stringify(data), {
@@ -194,6 +198,109 @@ async function ensureAdmin(env) {
     .run();
 }
 
+/* ---------- GitHub Releases（大文件区） ---------- */
+
+async function getReleaseId(env, settings) {
+  const cached = await env.DB.prepare(`SELECT value FROM settings WHERE key = 'release_id'`)
+    .bind()
+    .first();
+  if (cached && cached.value) return Number(cached.value);
+
+  const base = `https://api.github.com/repos/${encodeURIComponent(settings.owner)}/${encodeURIComponent(
+    settings.name
+  )}`;
+
+  const found = await fetch(`${base}/releases/tags/${RELEASE_TAG}`, {
+    headers: githubHeaders(settings.token),
+  });
+  if (found.ok) {
+    const rel = await found.json();
+    await setSetting(env, "release_id", String(rel.id));
+    return rel.id;
+  }
+
+  const created = await fetch(`${base}/releases`, {
+    method: "POST",
+    headers: { ...githubHeaders(settings.token), "Content-Type": "application/json" },
+    body: JSON.stringify({
+      tag_name: RELEASE_TAG,
+      name: "幻想 · 大文件",
+      body: "幻想网盘存放超过 15MB 文件的区域，请勿手动删除。",
+    }),
+  });
+  if (!created.ok) throw new Error("release_create_failed: " + created.status);
+  const rel = await created.json();
+  await setSetting(env, "release_id", String(rel.id));
+  return rel.id;
+}
+
+async function listReleaseAssets(env, settings, user) {
+  const cached = await env.DB.prepare(`SELECT value FROM settings WHERE key = 'release_id'`)
+    .bind()
+    .first();
+  if (!cached || !cached.value) return [];
+
+  const res = await fetch(
+    `https://api.github.com/repos/${encodeURIComponent(settings.owner)}/${encodeURIComponent(
+      settings.name
+    )}/releases/${cached.value}/assets?per_page=100`,
+    { headers: githubHeaders(settings.token) }
+  );
+  if (!res.ok) return [];
+
+  const assets = await res.json();
+  const prefix = `${userDir(user)}__`;
+  return (Array.isArray(assets) ? assets : [])
+    .filter((a) => a.name.startsWith(prefix))
+    .map((a) => ({
+      name: a.name.slice(prefix.length),
+      type: "file",
+      size: a.size,
+      kind: "release",
+      asset_id: a.id,
+      created_at: a.created_at,
+    }));
+}
+
+async function uploadToRelease(file, user, name, env, settings) {
+  const releaseId = await getReleaseId(env, settings);
+  const assetName = `${userDir(user)}__${name}`;
+  const url =
+    `https://uploads.github.com/repos/${encodeURIComponent(settings.owner)}/${encodeURIComponent(
+      settings.name
+    )}/releases/${releaseId}/assets?name=${encodeURIComponent(assetName)}`;
+
+  const res = await fetch(url, {
+    method: "POST",
+    headers: {
+      Authorization: `Bearer ${settings.token}`,
+      "Content-Type": file.type || "application/octet-stream",
+      "Content-Length": String(file.size),
+      "User-Agent": "huanxiang-pan",
+      Accept: "application/vnd.github+json",
+    },
+    body: file,
+  });
+
+  if (!res.ok) {
+    const detail = await res.text().catch(() => "");
+    throw new Error("release_upload_failed: " + res.status + " " + detail.slice(0, 120));
+  }
+  const asset = await res.json();
+  return { id: asset.id, name, size: asset.size };
+}
+
+async function fetchReleaseAsset(env, settings, assetId) {
+  return fetch(
+    `https://api.github.com/repos/${encodeURIComponent(settings.owner)}/${encodeURIComponent(
+      settings.name
+    )}/releases/assets/${assetId}`,
+    {
+      headers: { ...githubHeaders(settings.token), Accept: "application/octet-stream" },
+    }
+  );
+}
+
 /* ---------- handlers ---------- */
 
 async function register(request, env) {
@@ -324,19 +431,31 @@ async function listFiles(request, env) {
     headers: githubHeaders(settings.token),
   });
 
-  if (res.status === 404) return json({ ok: true, path: sub, branch: settings.branch, items: [] });
-  if (!res.ok) return json({ error: "github_error", status: res.status, message: "读取仓库失败" }, 502);
+  let items = [];
 
-  const data = await res.json();
-  const items = (Array.isArray(data) ? data : [data])
-    .filter((it) => it && (it.type === "file" || it.type === "dir"))
-    .map((it) => ({
-      name: it.name,
-      path: it.path.slice(dir.length + 1),
-      type: it.type,
-      size: it.size || 0,
-      sha: it.sha,
-    }));
+  if (res.ok) {
+    const data = await res.json();
+    items = (Array.isArray(data) ? data : [data])
+      .filter((it) => it && (it.type === "file" || it.type === "dir"))
+      .map((it) => ({
+        name: it.name,
+        path: it.path.slice(dir.length + 1),
+        type: it.type,
+        size: it.size || 0,
+        sha: it.sha,
+        kind: "repo",
+      }));
+  } else if (res.status !== 404) {
+    return json({ error: "github_error", status: res.status, message: "读取仓库失败" }, 502);
+  }
+
+  if (!sub) {
+    try {
+      items = items.concat(await listReleaseAssets(env, settings, user));
+    } catch {
+      /* 大文件区读不到不影响小文件 */
+    }
+  }
 
   return json({ ok: true, path: sub, branch: settings.branch, items });
 }
@@ -358,12 +477,22 @@ async function uploadFile(request, env) {
 
   const file = form.get("file");
   if (!file || typeof file === "string") return json({ error: "no_file", message: "没收到文件" }, 400);
-  if (file.size > MAX_UPLOAD) {
-    return json({ error: "too_large", message: `单文件最大 ${Math.floor(MAX_UPLOAD / 1048576)}MB` }, 413);
+  if (file.size > MAX_RELEASE_UPLOAD) {
+    return json({ error: "too_large", message: "单文件最大 90MB" }, 413);
   }
 
   const dir = userDir(user);
   const name = safeName(file.name);
+
+  if (file.size > RELEASE_THRESHOLD) {
+    try {
+      const asset = await uploadToRelease(file, user, name, env, settings);
+      return json({ ok: true, name, size: asset.size, kind: "release" });
+    } catch (err) {
+      return json({ error: "upload_failed", message: String(err).slice(0, 160) }, 502);
+    }
+  }
+
   const path = `${dir}/${name}`;
   const branch = settings.branch;
   const content = await toBase64(file);
@@ -410,6 +539,19 @@ async function deleteFile(request, env) {
   const name = safeName(body?.name || "");
   if (!name) return json({ error: "bad_name" }, 400);
 
+  if (body?.kind === "release") {
+    const assetId = Number(body?.asset_id);
+    if (!assetId) return json({ error: "bad_asset" }, 400);
+    const del = await fetch(
+      `https://api.github.com/repos/${encodeURIComponent(settings.owner)}/${encodeURIComponent(
+        settings.name
+      )}/releases/assets/${assetId}`,
+      { method: "DELETE", headers: githubHeaders(settings.token) }
+    );
+    if (!del.ok) return json({ error: "delete_failed", status: del.status }, 502);
+    return json({ ok: true });
+  }
+
   const path = `${userDir(user)}/${name}`;
   const branch = settings.branch;
 
@@ -446,20 +588,38 @@ async function createShare(request, env) {
   const days = Math.min(Math.max(Number(body?.days) || 7, 1), 365);
   if (!name) return json({ error: "bad_name" }, 400);
 
-  const path = `${userDir(user)}/${name}`;
-  const head = await fetch(githubContentsUrl(settings.owner, settings.name, settings.branch, path), {
-    headers: githubHeaders(settings.token),
-  });
-  if (!head.ok) return json({ error: "not_found", message: "文件不存在" }, 404);
-  const meta = await head.json();
+  const kind = body?.kind === "release" ? "release" : "repo";
+  let path = "";
+  let size = 0;
+  let assetId = null;
+
+  if (kind === "release") {
+    assetId = Number(body?.asset_id);
+    if (!assetId) return json({ error: "bad_asset" }, 400);
+    size = Number(body?.size) || 0;
+  } else {
+    path = `${userDir(user)}/${name}`;
+    const head = await fetch(githubContentsUrl(settings.owner, settings.name, settings.branch, path), {
+      headers: githubHeaders(settings.token),
+    });
+    if (!head.ok) return json({ error: "not_found", message: "文件不存在" }, 404);
+    const meta = await head.json();
+    size = meta.size || 0;
+  }
 
   const token = randomHex(9);
   const now = Date.now();
   await env.DB.prepare(
-    `INSERT INTO shares (token, user_id, path, name, size, created_at, expires_at)
-     VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7)`
+    `INSERT INTO shares (token, user_id, path, name, size, created_at, expires_at, kind, asset_id)
+     VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?9)`
   )
-    .bind(token, user.id, path, name, meta.size || 0, new Date(now).toISOString(), new Date(now + days * 86400000).toISOString())
+    .bind(
+      token, user.id, path, name, size,
+      new Date(now).toISOString(),
+      new Date(now + days * 86400000).toISOString(),
+      kind,
+      assetId
+    )
     .run();
 
   return json({ ok: true, token, url: `/s/${token}`, days });
@@ -467,7 +627,7 @@ async function createShare(request, env) {
 
 async function getShare(token, request, env) {
   const row = await env.DB.prepare(
-    `SELECT token, path, name, expires_at FROM shares WHERE token = ?1`
+    `SELECT token, path, name, expires_at, kind, asset_id FROM shares WHERE token = ?1`
   )
     .bind(token)
     .first();
@@ -480,9 +640,14 @@ async function getShare(token, request, env) {
   const settings = await getSettings(env);
   if (!settings.owner) return json({ error: "no_repo" }, 400);
 
-  const res = await fetch(githubRawUrl(settings.owner, settings.name, settings.branch, row.path), {
-    headers: githubHeaders(settings.token),
-  });
+  let res;
+  if (row.kind === "release") {
+    res = await fetchReleaseAsset(env, settings, row.asset_id);
+  } else {
+    res = await fetch(githubRawUrl(settings.owner, settings.name, settings.branch, row.path), {
+      headers: githubHeaders(settings.token),
+    });
+  }
   if (!res.ok) return json({ error: "fetch_failed", status: res.status }, 502);
 
   return new Response(res.body, {

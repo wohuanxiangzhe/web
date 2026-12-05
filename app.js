@@ -347,7 +347,7 @@
     if (up) up.hidden = false;
   }
 
-  const MAX_UPLOAD = 30 * 1024 * 1024;
+  const MAX_UPLOAD = 90 * 1024 * 1024;
 
   async function compressImage(file, limit) {
     if (!file.type.startsWith("image/") || file.size <= 2 * 1024 * 1024) return file;
@@ -394,7 +394,7 @@
       }
 
       if (file.size > MAX_UPLOAD) {
-        alertBox.textContent = `${raw.name} 超过 30MB，传不了`;
+        alertBox.textContent = `${raw.name} 超过 90MB，传不了`;
         alertBox.className = "alert show error";
         continue;
       }
@@ -419,7 +419,10 @@
 
   async function shareFile(item) {
     try {
-      const data = await api("share", { method: "POST", body: { name: item.name, days: 7 } });
+      const data = await api("share", {
+        method: "POST",
+        body: { name: item.name, days: 7, kind: item.kind || "repo", asset_id: item.asset_id, size: item.size },
+      });
       const link = location.origin + data.url;
       try {
         await navigator.clipboard.writeText(link);
@@ -435,7 +438,10 @@
   async function removeFile(item) {
     if (!window.confirm("删除 " + item.name + "？删了就找不回来。")) return;
     try {
-      await api("delete", { method: "POST", body: { name: item.name } });
+      await api("delete", {
+        method: "POST",
+        body: { name: item.name, kind: item.kind || "repo", asset_id: item.asset_id },
+      });
       toast("已删除");
       loadFiles(pan.path);
     } catch (err) {

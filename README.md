@@ -24,7 +24,8 @@ web/
 
 - 每个账号注册后自动在资源仓库里拥有 `u_<用户ID>/` 目录
 - 只能看到、上传、删除自己目录里的文件，碰不到别人的
-- 上传按钮在资源库页面，单文件最大 **30 MB**（Worker 免费计划内存限制）
+- 上传按钮在资源库页面，单文件最大 **90 MB**
+- 15 MB 以下走仓库目录；超过的自动进 GitHub Releases（二进制直传，不吃 base64 内存）
 - 图片超过 2 MB 会自动压缩再传，原始 50 MB 的照片也能传
 - 文件可以生成分享链接，默认 7 天有效，别人不用登录就能下载
 
@@ -80,8 +81,14 @@ CREATE TABLE IF NOT EXISTS shares (
   name       TEXT NOT NULL,
   size       INTEGER,
   created_at TEXT NOT NULL,
-  expires_at TEXT
+  expires_at TEXT,
+  kind       TEXT DEFAULT 'repo',
+  asset_id   TEXT
 );
+
+-- 已经建过 shares 表的库，补这两列：
+-- ALTER TABLE shares ADD COLUMN kind TEXT DEFAULT 'repo';
+-- ALTER TABLE shares ADD COLUMN asset_id TEXT;
 ```
 
 ## 资源仓库
@@ -124,7 +131,8 @@ Token 需要 **Contents: Read and write**（Classic Token 勾 `repo` 整块）�
 
 ## 限制
 
-- 单文件 30 MB（Worker 免费计划内存限制；GitHub 本身限 100 MB）
+- 单文件 90 MB（Workers 免费计划请求体上限 100 MB）
+- 15 MB 以下存仓库目录，15–90 MB 存 GitHub Releases
 - 图片会自动压缩，原始大小可以更大
 - 公开仓库谁都能下载，隐私文件用私有仓库 + Token
 - 分享链接默认 7 天，最长 365 天

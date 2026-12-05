@@ -795,7 +795,7 @@
     if (window.JSZip) return window.JSZip;
     await new Promise((resolve, reject) => {
       const sc = document.createElement("script");
-      sc.src = "https://cdn.jsdelivr.net/npm/jszip@3.10.1/dist/jszip.min.js";
+      sc.src = "/jszip.min.js";
       sc.onload = resolve;
       sc.onerror = reject;
       document.head.append(sc);

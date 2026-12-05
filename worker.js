@@ -324,6 +324,45 @@ async function fetchReleaseAsset(env, settings, assetId) {
   );
 }
 
+/* ---------- 配额（每月改大文件次数） ---------- */
+
+const monthKey = () => new Date().toISOString().slice(0, 7);
+
+async function getDefaultQuota(env) {
+  const row = await env.DB.prepare(`SELECT value FROM settings WHERE key = 'rename_quota'`).bind().first();
+  const n = Number(row?.value);
+  return Number.isFinite(n) && n >= 0 ? n : 30;
+}
+
+async function getQuota(env, user) {
+  const period = monthKey();
+  const row = await env.DB.prepare(
+    `SELECT used, limit_n FROM quotas WHERE user_id = ?1 AND period = ?2`
+  )
+    .bind(user.id, period)
+    .first();
+
+  const fallback = await getDefaultQuota(env);
+  const used = Number(row?.used) || 0;
+  const limit = row?.limit_n === null || row?.limit_n === undefined ? fallback : Number(row.limit_n);
+
+  return { period, used, limit, remaining: Math.max(0, limit - used) };
+}
+
+async function consumeQuota(env, user) {
+  const q = await getQuota(env, user);
+  if (q.remaining <= 0) return { ok: false, ...q };
+
+  await env.DB.prepare(
+    `INSERT INTO quotas (user_id, period, used) VALUES (?1, ?2, 1)
+     ON CONFLICT(user_id, period) DO UPDATE SET used = used + 1`
+  )
+    .bind(user.id, q.period)
+    .run();
+
+  return { ok: true, period: q.period, used: q.used + 1, limit: q.limit, remaining: q.remaining - 1 };
+}
+
 /* ---------- handlers ---------- */
 
 async function register(request, env) {
@@ -1226,6 +1265,78 @@ async function previewFile(request, env) {
   return json({ ok: true, name: meta.name, size: meta.size, content: text });
 }
 
+async function myQuota(request, env) {
+  const user = await currentUser(request, env);
+  if (!user) return json({ error: "unauthorized" }, 401);
+  return json({ ok: true, ...(await getQuota(env, user)) });
+}
+
+async function takeQuota(request, env) {
+  const user = await currentUser(request, env);
+  if (!user) return json({ error: "unauthorized" }, 401);
+  const res = await consumeQuota(env, user);
+  if (!res.ok) {
+    return json(
+      { error: "quota_exceeded", message: `本月 ${res.limit} 次已用完，下个月重置`, ...res },
+      429
+    );
+  }
+  return json({ ok: true, ...res });
+}
+
+async function adminQuota(request, env) {
+  const user = await currentUser(request, env);
+  if (!isAdmin(user)) return json({ error: "forbidden" }, 403);
+
+  const period = monthKey();
+  const fallback = await getDefaultQuota(env);
+  const { results: users } = await env.DB.prepare(
+    `SELECT id, username, role FROM users ORDER BY id ASC`
+  ).all();
+  const { results: rows } = await env.DB.prepare(
+    `SELECT user_id, used, limit_n FROM quotas WHERE period = ?1`
+  )
+    .bind(period)
+    .all();
+
+  const map = new Map((rows || []).map((r) => [r.user_id, r]));
+  const list = (users || []).map((u) => {
+    const r = map.get(u.id);
+    const used = Number(r?.used) || 0;
+    const limit = r?.limit_n === null || r?.limit_n === undefined ? fallback : Number(r.limit_n);
+    return { id: u.id, username: u.username, role: u.role, used, limit, remaining: Math.max(0, limit - used) };
+  });
+
+  return json({ ok: true, period, defaultLimit: fallback, users: list });
+}
+
+async function adminSetQuota(request, env) {
+  const user = await currentUser(request, env);
+  if (!isAdmin(user)) return json({ error: "forbidden" }, 403);
+
+  const body = await request.json().catch(() => null);
+  const period = monthKey();
+
+  if (body?.scope === "default") {
+    const n = Math.max(0, Math.min(9999, Number(body?.limit) || 0));
+    await setSetting(env, "rename_quota", String(n));
+    return json({ ok: true, defaultLimit: n });
+  }
+
+  const id = Number(body?.id);
+  const limit = Math.max(0, Math.min(9999, Number(body?.limit) || 0));
+  if (!id) return json({ error: "bad_id" }, 400);
+
+  await env.DB.prepare(
+    `INSERT INTO quotas (user_id, period, used, limit_n) VALUES (?1, ?2, 0, ?3)
+     ON CONFLICT(user_id, period) DO UPDATE SET limit_n = excluded.limit_n`
+  )
+    .bind(id, period, limit)
+    .run();
+
+  return json({ ok: true, id, limit });
+}
+
 async function health(_request, env) {
   return json({ ok: true, service: "huanxiang", db: Boolean(env.DB), time: new Date().toISOString() });
 }
@@ -1248,6 +1359,10 @@ const ROUTES = {
   "POST share": createShare,
   "GET raw": proxyRaw,
   "GET preview": previewFile,
+  "GET quota": myQuota,
+  "POST quota": takeQuota,
+  "GET admin/quota": adminQuota,
+  "POST admin/quota": adminSetQuota,
   "GET asset": getAsset,
   "GET admin/users": adminUsers,
   "POST admin/delete": adminDelete,

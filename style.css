@@ -1359,3 +1359,44 @@ body.dark .toast { background: #1b1b26; }
 .sort-menu button.on { background: var(--brand-soft); color: var(--brand); font-weight: 600; }
 
 body.dark .sort-menu { background: #17171f; }
+
+/* ---------- 音频播放 ---------- */
+
+.audio-box {
+  display: flex;
+  align-items: center;
+  gap: 14px;
+  padding: 22px 20px;
+  border-radius: 12px;
+  background: linear-gradient(135deg, #eef0ff, #e6f7fb);
+}
+
+.ap-icon {
+  flex: none;
+  width: 56px;
+  height: 56px;
+  border-radius: 16px;
+  background: linear-gradient(135deg, #6366f1, #06b6d4);
+  color: #fff;
+  display: grid;
+  place-items: center;
+  font-size: 1.5rem;
+  box-shadow: 0 8px 20px -8px rgba(99, 102, 241, 0.6);
+}
+
+.ap-info { flex: 1; min-width: 0; }
+
+.ap-name {
+  font-size: 0.9rem;
+  font-weight: 600;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  margin-bottom: 8px;
+}
+
+.ap-loading { font-size: 0.78rem; color: var(--ink-3); }
+.ap-loading.err { color: var(--danger); }
+.ap-info audio { width: 100%; height: 38px; }
+
+body.dark .audio-box { background: linear-gradient(135deg, #1a1a2e, #12222b); }

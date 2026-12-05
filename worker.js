@@ -1424,24 +1424,56 @@ async function fileSharePage(env, settings, row) {
     preview = `<img class="pv" src="?raw=1" alt="">`;
   } else if (isVid) {
     preview = `<div class="pv-wrap">
-      <div class="pv-loading" id="pvLoading">视频加载中，网络慢的话要等一会儿…</div>
-      <video class="pv" id="pvVideo" src="?raw=1" controls playsinline preload="metadata"></video>
+      <div class="pv-loading" id="pvLoading">正在加载视频…</div>
+      <video class="pv" id="pvVideo" controls playsinline preload="metadata"></video>
     </div>
     <script>
     (function(){
       var v = document.getElementById('pvVideo');
       var l = document.getElementById('pvLoading');
       if (!v) return;
-      function done(){ if (l) l.style.display = 'none'; }
-      v.addEventListener('loadeddata', done);
-      v.addEventListener('playing', done);
-      v.addEventListener('error', function(){
-        if (l) {
-          l.style.display = 'block';
-          l.className = 'pv-loading err';
-          l.textContent = '视频加载失败。可能是网络太慢，或者这个视频编码浏览器不支持。点下面「下载文件」用本地播放器打开试试。';
+
+      function setText(t, isErr){
+        if (!l) return;
+        l.style.display = 'block';
+        l.className = 'pv-loading' + (isErr ? ' err' : '');
+        l.textContent = t;
+      }
+
+      (async function(){
+        try {
+          var res = await fetch('?raw=1');
+          if (!res.ok) throw new Error('HTTP ' + res.status);
+          var total = Number(res.headers.get('content-length')) || 0;
+          var chunks = [];
+          var loaded = 0;
+
+          if (res.body && res.body.getReader) {
+            var reader = res.body.getReader();
+            while (true) {
+              var r = await reader.read();
+              if (r.done) break;
+              chunks.push(r.value);
+              loaded += r.value.length;
+              if (total) {
+                setText('正在加载 ' + Math.round(loaded / total * 100) + '%');
+              } else {
+                setText('已加载 ' + (loaded / 1048576).toFixed(1) + ' MB');
+              }
+            }
+            var blob = new Blob(chunks, { type: 'video/mp4' });
+            v.src = URL.createObjectURL(blob);
+          } else {
+            var buf = await res.arrayBuffer();
+            v.src = URL.createObjectURL(new Blob([buf], { type: 'video/mp4' }));
+          }
+
+          if (l) l.style.display = 'none';
+          v.play().catch(function(){});
+        } catch (err) {
+          setText('加载失败：' + (err.message || '网络错误') + '。点下面「下载文件」用本地播放器看。', true);
         }
-      });
+      })();
     })();
     </script>`;
   } else if (isTxt && row.kind !== "release" && row.kind !== "multipart") {

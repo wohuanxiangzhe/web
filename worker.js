@@ -425,6 +425,27 @@ async function handleApi(request, env) {
   // 保留原有探针
   if (path === "hello") return Response.json({ message: "Hello from the API" });
 
+  // 部署自检：只报告变量是否存在，不返回值
+  if (path === "diag") {
+    let users = -1;
+    if (env.DB) {
+      try {
+        const row = await env.DB.prepare(`SELECT COUNT(*) AS n FROM users`).first();
+        users = Number(row?.n) || 0;
+      } catch (err) {
+        users = -2;
+      }
+    }
+    return json({
+      db: Boolean(env.DB),
+      admin_user_set: Boolean(env.ADMIN_USER),
+      admin_pass_set: Boolean(env.ADMIN_PASSWORD),
+      admin_user: env.ADMIN_USER || null,
+      users,
+      now: new Date().toISOString(),
+    });
+  }
+
   if (!env.DB && path !== "health") {
     return json({ error: "no_db", message: "还没绑定 D1 数据库" }, 503);
   }

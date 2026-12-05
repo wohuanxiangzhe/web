@@ -1248,3 +1248,34 @@ body.dark .toast { background: #1b1b26; }
   background: var(--grad);
   transition: width 0.2s linear;
 }
+
+/* ---------- 回收站 ---------- */
+
+.trash-row {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  padding: 11px 13px;
+  border: 1px solid var(--line);
+  border-radius: 10px;
+  margin-bottom: 8px;
+  background: #fcfcfe;
+}
+
+.trash-name {
+  flex: 1;
+  min-width: 0;
+  font-size: 0.86rem;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.trash-sub {
+  font-size: 0.72rem;
+  color: var(--ink-3);
+  margin-top: 2px;
+}
+
+.trash-acts { display: flex; gap: 6px; flex: none; }
+.trash-acts .btn { padding: 5px 10px; font-size: 0.74rem; }

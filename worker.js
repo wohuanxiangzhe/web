@@ -1,4 +1,5 @@
 // 幻想 · Workers 入口
+// build: 20261206-000438
 // /api/* 走后端，其余请求交给静态资源（env.ASSETS）
 
 const SESSION_COOKIE = "hx_session";

@@ -1209,8 +1209,6 @@ async function getShare(token, rest, request, env) {
       };
       const cr = dl.headers.get("Content-Range");
       if (cr) headers["Content-Range"] = cr;
-      const cl = dl.headers.get("Content-Length");
-      if (cl) headers["Content-Length"] = cl;
       if (!inline) {
         headers["Content-Disposition"] = `attachment; filename*=UTF-8''${encodeURIComponent(file)}`;
       }
@@ -1271,8 +1269,6 @@ async function proxyRaw(request, env) {
   };
   const contentRange = res.headers.get("Content-Range");
   if (contentRange) headers["Content-Range"] = contentRange;
-  const contentLength = res.headers.get("Content-Length");
-  if (contentLength) headers["Content-Length"] = contentLength;
   if (!inline) {
     headers["Content-Disposition"] = `attachment; filename*=UTF-8''${encodeURIComponent(filename)}`;
   }

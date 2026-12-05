@@ -1000,7 +1000,10 @@ async function listParts(request, env) {
     .bind(user.id)
     .first();
   if (Number(extra?.resume_enabled) !== 1) {
-    return json({ error: "no_resume", message: "没开通断点续传" }, 403);
+    return json(
+      { error: "no_resume", message: "断点续传需要站长开通，到主页联系站长" },
+      403
+    );
   }
 
   const name = safeName(new URL(request.url).searchParams.get("name") || "");
@@ -2315,7 +2318,11 @@ async function takeQuota(request, env) {
   const res = await consumeQuota(env, user);
   if (!res.ok) {
     return json(
-      { error: "quota_exceeded", message: `本月 ${res.limit} 次已用完，下个月重置`, ...res },
+      {
+        error: "quota_exceeded",
+        message: `本月 ${res.limit} 次改名额度已用完，下个月 1 号重置。需要更多请到主页联系站长`,
+        ...res,
+      },
       429
     );
   }

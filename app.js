@@ -401,6 +401,8 @@
     });
 
     $("#btnRefresh").addEventListener("click", () => loadFiles(pan.path));
+    const sortSel = $("#sortSel");
+    if (sortSel) sortSel.addEventListener("change", () => renderFiles());
     $("#btnMkdir").addEventListener("click", makeFolder);
     $("#bulkShare").addEventListener("click", bulkShare);
     $("#bulkDelete").addEventListener("click", bulkDelete);
@@ -409,6 +411,23 @@
       updateBulkBar();
       loadFiles(pan.path);
     });
+
+    const dropZone = $("#panState");
+    if (dropZone) {
+      dropZone.addEventListener("dragover", (e) => {
+        e.preventDefault();
+        dropZone.classList.add("dragging");
+      });
+      dropZone.addEventListener("dragleave", (e) => {
+        if (!dropZone.contains(e.relatedTarget)) dropZone.classList.remove("dragging");
+      });
+      dropZone.addEventListener("drop", (e) => {
+        e.preventDefault();
+        dropZone.classList.remove("dragging");
+        const files = Array.from(e.dataTransfer && e.dataTransfer.files ? e.dataTransfer.files : []);
+        if (files.length) uploadFiles(files);
+      });
+    }
 
     const input = $("#fileInput");
     if (input) {
@@ -1673,10 +1692,14 @@
     }
 
     const q = ($("#q").value || "").trim().toLowerCase();
+    const sortBy = ($("#sortSel") && $("#sortSel").value) || "name";
+
     const items = pan.items
       .filter((it) => !q || it.name.toLowerCase().includes(q))
       .sort((a, b) => {
         if (a.type !== b.type) return a.type === "dir" ? -1 : 1;
+        if (sortBy === "size") return (b.size || 0) - (a.size || 0);
+        if (sortBy === "new") return (b.name || "").localeCompare(a.name || "", "zh-CN");
         return a.name.localeCompare(b.name, "zh-CN");
       });
 
@@ -1716,6 +1739,22 @@
     badge.style.background = isDir
       ? "linear-gradient(135deg,#6366f1,#06b6d4)"
       : "linear-gradient(135deg," + colors + ")";
+
+    if (!isDir && IMG_RE.test(item.name) && item.kind !== "multipart") {
+      badge.textContent = "";
+      badge.style.background = "#f1f1f8";
+      badge.style.overflow = "hidden";
+      const thumb = document.createElement("img");
+      thumb.src = inlineUrl(item);
+      thumb.loading = "lazy";
+      thumb.alt = "";
+      thumb.style.cssText = "width:100%;height:100%;object-fit:cover;display:block";
+      thumb.addEventListener("error", () => {
+        badge.textContent = label;
+        badge.style.background = "linear-gradient(135deg," + colors + ")";
+      });
+      badge.append(thumb);
+    }
 
     const meta = document.createElement("div");
     meta.className = "meta";

@@ -6,14 +6,12 @@
     "directory": "./",
     "binding": "ASSETS",
     "run_worker_first": ["/api/*"]
-  }
-
-  // D1 数据库：Dashboard → Workers & Pages → web → Settings → Bindings
-  // 类型选 D1，变量名必须叫 DB，数据库选 huanxiang-db
-  //
-  // 用 wrangler 部署时改成下面这段（database_id 换成真实值）：
-  //
-  // "d1_databases": [
-  //   { "binding": "DB", "database_name": "huanxiang-db", "database_id": "xxxx" }
-  // ]
+  },
+  "d1_databases": [
+    {
+      "binding": "DB",
+      "database_name": "huanxiang-db",
+      "database_id": "f0529db4-97a3-4b3b-8f89-a3f14a0d5526"
+    }
+  ]
 }

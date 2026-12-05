@@ -585,6 +585,117 @@ async function deletePath(env, settings, path, message) {
   return res.ok;
 }
 
+async function walkFiles(env, settings, prefix) {
+  const out = [];
+  const walk = async (dir) => {
+    const res = await fetch(githubContentsUrl(settings.owner, settings.name, settings.branch, dir), {
+      headers: githubHeaders(settings.token),
+    });
+    if (!res.ok) return;
+    const data = await res.json();
+    for (const it of Array.isArray(data) ? data : [data]) {
+      if (it.type === "file") out.push(it.path);
+      else if (it.type === "dir") await walk(it.path);
+    }
+  };
+  await walk(prefix);
+  return out;
+}
+
+async function moveFile(env, settings, from, to) {
+  const meta = await fetch(githubContentsUrl(settings.owner, settings.name, settings.branch, from), {
+    headers: githubHeaders(settings.token),
+  }).then((r) => (r.ok ? r.json() : null));
+  if (!meta || typeof meta.content !== "string") return false;
+  const put = await putContent(env, settings, to, meta.content.replace(/\n/g, ""), "rename");
+  if (!put.ok) return false;
+  await deletePath(env, settings, from, "rename");
+  return true;
+}
+
+async function deleteDir(request, env) {
+  const user = await currentUser(request, env);
+  if (!user) return json({ error: "unauthorized" }, 401);
+
+  const settings = await getSettings(env);
+  if (!settings.owner || !settings.token) return json({ error: "no_write" }, 400);
+
+  const body = await request.json().catch(() => null);
+  const rel = safeRelPath(body?.path || "");
+  if (!rel) return json({ error: "bad_path", message: "不能删根目录" }, 400);
+
+  const files = await walkFiles(env, settings, `${userDir(user)}/${rel}`);
+  if (!files.length) return json({ error: "not_found", message: "文件夹不存在或已空" }, 404);
+
+  let deleted = 0;
+  for (const f of files) {
+    if (await deletePath(env, settings, f, "delete folder")) deleted++;
+  }
+  return json({ ok: true, deleted });
+}
+
+async function renameItem(request, env) {
+  const user = await currentUser(request, env);
+  if (!user) return json({ error: "unauthorized" }, 401);
+
+  const settings = await getSettings(env);
+  if (!settings.owner || !settings.token) return json({ error: "no_write" }, 400);
+
+  const body = await request.json().catch(() => null);
+  const relRaw = safeRelPath(body?.path || "");
+  const newName = safeName(body?.name || "");
+  const type = body?.type === "dir" ? "dir" : "file";
+  const isMultipart = body?.kind === "multipart";
+  if (!relRaw || !newName) return json({ error: "bad_name", message: "名字不能为空" }, 400);
+
+  const rel = isMultipart ? relRaw + ".hxm.json" : relRaw;
+  const segs = rel.split("/");
+  const oldName = segs.pop();
+  const parent = segs.join("/");
+  if (newName === oldName) return json({ ok: true, unchanged: true });
+
+  const base = userDir(user);
+  const oldFull = `${base}/${rel}`;
+  const newFullBase = `${base}/${parent ? parent + "/" : ""}${newName}`;
+  const newFull = isMultipart ? newFullBase + ".hxm.json" : newFullBase;
+
+  if (type === "dir") {
+    const files = await walkFiles(env, settings, oldFull);
+    if (!files.length) return json({ error: "not_found", message: "文件夹不存在" }, 404);
+    for (const f of files) {
+      const target = newFull + f.slice(oldFull.length);
+      await moveFile(env, settings, f, target);
+    }
+    return json({ ok: true, moved: files.length });
+  }
+
+  // 分片文件：连分片带清单一起改名
+  if (rel.endsWith(".hxm.json")) {
+    const manifest = await fetch(githubContentsUrl(settings.owner, settings.name, settings.branch, oldFull), {
+      headers: githubHeaders(settings.token),
+    }).then((r) => (r.ok ? r.json() : null));
+    if (!manifest) return json({ error: "not_found" }, 404);
+
+    const data = JSON.parse(atob(String(manifest.content || "").replace(/\n/g, "")));
+    const oldBase = oldFull.replace(/\.hxm\.json$/, "");
+    const newBase = newFull.replace(/\.hxm\.json$/, "");
+
+    for (let i = 1; i <= (data.parts || 0); i++) {
+      const suffix = String(i).padStart(3, "0");
+      await moveFile(env, settings, `${oldBase}.hxp${suffix}`, `${newBase}.hxp${suffix}`);
+    }
+
+    data.name = newName.replace(/\.hxm\.json$/, "");
+    await putContent(env, settings, newFull, btoa(JSON.stringify(data)), "rename manifest");
+    await deletePath(env, settings, oldFull, "rename manifest");
+    return json({ ok: true });
+  }
+
+  const ok = await moveFile(env, settings, oldFull, newFull);
+  if (!ok) return json({ error: "rename_failed", message: "改名失败，文件可能不存在" }, 502);
+  return json({ ok: true });
+}
+
 async function uploadPart(request, env) {
   const user = await currentUser(request, env);
   if (!user) return json({ error: "unauthorized", message: "请先登录" }, 401);
@@ -1104,6 +1215,8 @@ const ROUTES = {
   "POST mkdir": makeDir,
   "POST upload": uploadFile,
   "POST part": uploadPart,
+  "POST rmdir": deleteDir,
+  "POST rename": renameItem,
   "POST delete": deleteFile,
   "POST share": createShare,
   "GET raw": proxyRaw,

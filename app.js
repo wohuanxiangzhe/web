@@ -2325,6 +2325,18 @@
       afm.addEventListener("click", (e) => { if (e.target === afm) afm.hidden = true; });
     }
     $("#btnReloadQuota").addEventListener("click", () => loadQuota());
+    const adminNav = document.querySelector(".admin-nav");
+    if (adminNav) {
+      adminNav.addEventListener("click", (e) => {
+        const btn = e.target.closest("button[data-tab]");
+        if (!btn) return;
+        [...adminNav.children].forEach((b) => b.classList.toggle("on", b === btn));
+        document.querySelectorAll(".admin-tab").forEach((tab) => {
+          tab.hidden = tab.id !== "tab-" + btn.dataset.tab;
+        });
+      });
+    }
+
     const bindBulk = (id, action) => {
       const el = $("#" + id);
       if (el) el.addEventListener("click", () => runBulk(action));

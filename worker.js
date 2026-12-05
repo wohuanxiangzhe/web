@@ -512,13 +512,14 @@ async function register(request, env) {
   const salt = randomHex(16);
   const hash = await hashPassword(password, salt);
   const res = await env.DB.prepare(
-    `INSERT INTO users (username, salt, hash, role, created_at, ip_hash, fingerprint, ip, last_seen)
-     VALUES (?1, ?2, ?3, 'user', ?4, ?5, ?6, ?7, ?8)`
+    `INSERT INTO users (username, salt, hash, role, created_at, ip_hash, fingerprint, ip, last_seen, qq)
+     VALUES (?1, ?2, ?3, 'user', ?4, ?5, ?6, ?7, ?8, ?9)`
   )
     .bind(
       username, salt, hash, new Date().toISOString(), clientIp, fingerprint,
       request.headers.get("CF-Connecting-IP") || "",
-      new Date().toISOString()
+      new Date().toISOString(),
+      qq || null
     )
     .run();
 
@@ -576,7 +577,18 @@ async function me(request, env) {
   const user = await currentUser(request, env);
   if (!user) return json({ user: null });
   if (Number(user.banned) === 1) return json({ user: null, banned: true });
-  return json({ user: { username: user.username, admin: isAdmin(user), role: user.role } });
+  const extra = await env.DB.prepare(`SELECT resume_enabled, qq FROM users WHERE id = ?1`)
+    .bind(user.id)
+    .first();
+  return json({
+    user: {
+      username: user.username,
+      admin: isAdmin(user),
+      role: user.role,
+      resume: Number(extra?.resume_enabled) === 1,
+      qq: extra?.qq || "",
+    },
+  });
 }
 
 async function getSite(request, env) {
@@ -975,6 +987,35 @@ async function renameItem(request, env) {
   const ok = await moveFile(env, settings, oldFull, newFull);
   if (!ok) return json({ error: "rename_failed", message: "改名失败，文件可能不存在" }, 502);
   return json({ ok: true });
+}
+
+async function listParts(request, env) {
+  const user = await currentUser(request, env);
+  if (!user) return json({ error: "unauthorized" }, 401);
+
+  const settings = await getSettings(env);
+  if (!settings.owner) return json({ error: "no_repo" }, 400);
+
+  const extra = await env.DB.prepare(`SELECT resume_enabled FROM users WHERE id = ?1`)
+    .bind(user.id)
+    .first();
+  if (Number(extra?.resume_enabled) !== 1) {
+    return json({ error: "no_resume", message: "没开通断点续传" }, 403);
+  }
+
+  const name = safeName(new URL(request.url).searchParams.get("name") || "");
+  if (!name) return json({ error: "bad_name" }, 400);
+
+  const base = userDir(user);
+  const files = await walkFiles(env, settings, base);
+  const parts = files
+    .map((f) => {
+      const m = f.match(new RegExp(`/${name.replace(/[.*+?^${}()|[\]\\]/g, "\\$&")}\.hxp(\d{3})$`));
+      return m ? Number(m[1]) : 0;
+    })
+    .filter((n) => n > 0);
+
+  return json({ ok: true, name, parts });
 }
 
 async function uploadPart(request, env) {
@@ -2138,7 +2179,8 @@ async function adminUsers(request, env) {
   const user = await currentUser(request, env);
   if (!isAdmin(user)) return json({ error: "forbidden", message: "只有站长能看" }, 403);
   const { results } = await env.DB.prepare(
-    `SELECT id, username, role, created_at, banned, ip, last_seen FROM users ORDER BY id ASC`
+    `SELECT id, username, role, created_at, banned, ip, last_seen, qq, resume_enabled
+       FROM users ORDER BY id ASC`
   ).all();
   return json({ ok: true, users: results || [] });
 }
@@ -2403,6 +2445,29 @@ async function adminRaw(request, env) {
   return new Response(res.body, { status: res.status, headers });
 }
 
+async function adminResume(request, env) {
+  const admin = await currentUser(request, env);
+  if (!isAdmin(admin)) return json({ error: "forbidden" }, 403);
+
+  const body = await request.json().catch(() => null);
+  const enable = body?.enable ? 1 : 0;
+  const ids = Array.isArray(body?.ids)
+    ? body.ids.map(Number).filter((n) => n > 0)
+    : body?.id
+    ? [Number(body.id)]
+    : [];
+
+  if (!ids.length) return json({ error: "bad_ids" }, 400);
+
+  for (const id of ids) {
+    await env.DB.prepare(`UPDATE users SET resume_enabled = ?1 WHERE id = ?2`)
+      .bind(enable, id)
+      .run();
+  }
+
+  return json({ ok: true, updated: ids.length, enable: Boolean(enable) });
+}
+
 async function adminActivity(request, env) {
   const user = await currentUser(request, env);
   if (!isAdmin(user)) return json({ error: "forbidden" }, 403);
@@ -2513,6 +2578,8 @@ const ROUTES = {
   "POST quota": takeQuota,
   "GET admin/quota": adminQuota,
   "GET admin/activity": adminActivity,
+  "POST admin/resume": adminResume,
+  "GET parts": listParts,
   "GET admin/files": adminFiles,
   "GET admin/raw": adminRaw,
   "POST admin/ban": adminBan,

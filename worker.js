@@ -459,7 +459,7 @@ async function listFiles(request, env) {
   if (res.ok) {
     const data = await res.json();
     items = (Array.isArray(data) ? data : [data])
-      .filter((it) => it && (it.type === "file" || it.type === "dir"))
+      .filter((it) => it && (it.type === "file" || it.type === "dir") && it.name !== ".gitkeep")
       .map((it) => ({
         name: it.name,
         path: it.path.slice(dir.length + 1),

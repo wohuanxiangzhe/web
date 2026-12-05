@@ -539,8 +539,8 @@
     const up = $("#btnUpload");
     if (up) up.hidden = false;
 
-    const adminEntry = $("#adminEntry");
-    if (adminEntry) adminEntry.hidden = !pan.admin;
+    const adminPage = $("#btnAdminPage");
+    if (adminPage) adminPage.hidden = !pan.admin;
   }
 
   const MAX_UPLOAD = 90 * 1024 * 1024;

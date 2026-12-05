@@ -473,6 +473,34 @@ async function listFiles(request, env) {
     return json({ error: "github_error", status: res.status, message: "读取仓库失败" }, 502);
   }
 
+  const manifests = items.filter((it) => it.name.endsWith(".hxm.json"));
+  const normal = items.filter((it) => !it.name.includes(".hxp") && !it.name.endsWith(".hxm.json"));
+
+  const virtuals = [];
+  for (const m of manifests) {
+    try {
+      const meta = await fetch(
+        githubContentsUrl(settings.owner, settings.name, settings.branch, m.fullPath),
+        { headers: githubHeaders(settings.token) }
+      ).then((r) => r.json());
+      const data = JSON.parse(atob(String(meta.content || "").replace(/\n/g, "")));
+      virtuals.push({
+        name: data.name,
+        path: m.path.replace(/\.hxm\.json$/, ""),
+        fullPath: m.fullPath.replace(/\.hxm\.json$/, ""),
+        type: "file",
+        size: data.size || 0,
+        kind: "multipart",
+        parts: data.parts || 0,
+        mime: data.mime || "application/octet-stream",
+      });
+    } catch {
+      /* 清单坏了就跳过 */
+    }
+  }
+
+  items = normal.concat(virtuals);
+
   if (!sub) {
     try {
       items = items.concat(await listReleaseAssets(env, settings, user));
@@ -512,6 +540,94 @@ async function makeDir(request, env) {
   if (res.status === 422) return json({ error: "exists", message: "这个文件夹已经存在" }, 409);
   if (!res.ok) return json({ error: "mkdir_failed", status: res.status }, 502);
   return json({ ok: true, name });
+}
+
+async function putContent(env, settings, path, base64, message) {
+  let sha = null;
+  const head = await fetch(githubContentsUrl(settings.owner, settings.name, settings.branch, path), {
+    headers: githubHeaders(settings.token),
+  });
+  if (head.ok) {
+    const meta = await head.json().catch(() => null);
+    if (meta && meta.sha) sha = meta.sha;
+  }
+  const body = { message, content: base64, branch: settings.branch };
+  if (sha) body.sha = sha;
+  return fetch(
+    `https://api.github.com/repos/${encodeURIComponent(settings.owner)}/${encodeURIComponent(
+      settings.name
+    )}/contents/${path.split("/").map(encodeURIComponent).join("/")}`,
+    {
+      method: "PUT",
+      headers: { ...githubHeaders(settings.token), "Content-Type": "application/json" },
+      body: JSON.stringify(body),
+    }
+  );
+}
+
+async function deletePath(env, settings, path, message) {
+  const head = await fetch(githubContentsUrl(settings.owner, settings.name, settings.branch, path), {
+    headers: githubHeaders(settings.token),
+  });
+  if (!head.ok) return false;
+  const meta = await head.json().catch(() => null);
+  if (!meta || !meta.sha) return false;
+  const res = await fetch(
+    `https://api.github.com/repos/${encodeURIComponent(settings.owner)}/${encodeURIComponent(
+      settings.name
+    )}/contents/${path.split("/").map(encodeURIComponent).join("/")}`,
+    {
+      method: "DELETE",
+      headers: { ...githubHeaders(settings.token), "Content-Type": "application/json" },
+      body: JSON.stringify({ message, sha: meta.sha, branch: settings.branch }),
+    }
+  );
+  return res.ok;
+}
+
+async function uploadPart(request, env) {
+  const user = await currentUser(request, env);
+  if (!user) return json({ error: "unauthorized", message: "请先登录" }, 401);
+
+  const settings = await getSettings(env);
+  if (!settings.owner) return json({ error: "no_repo" }, 400);
+  if (!settings.token) return json({ error: "no_write", message: "资源仓库需要读写 Token" }, 400);
+
+  let form;
+  try {
+    form = await request.formData();
+  } catch {
+    return json({ error: "bad_form" }, 400);
+  }
+
+  const file = form.get("file");
+  const name = safeName(form.get("name") || "");
+  const part = Number(form.get("part") || 0);
+  const total = Number(form.get("total") || 0);
+  const size = Number(form.get("size") || 0);
+  const mime = String(form.get("mime") || "application/octet-stream");
+  const parent = safeRelPath(form.get("dir") || "");
+
+  if (!file || typeof file === "string") return json({ error: "no_file" }, 400);
+  if (!name || part < 1 || total < 1 || part > total) return json({ error: "bad_part" }, 400);
+  if (file.size > 20 * 1024 * 1024) return json({ error: "part_too_large", message: "分片超过 20MB" }, 413);
+
+  const dir = userDir(user);
+  const prefix = parent ? parent + "/" : "";
+  const content = await toBase64(file);
+
+  const partPath = `${dir}/${prefix}${name}.hxp${String(part).padStart(3, "0")}`;
+  const res = await putContent(env, settings, partPath, content, `part ${part}/${total} ${name}`);
+  if (!res.ok) return json({ error: "upload_failed", status: res.status }, 502);
+
+  if (part === total) {
+    const manifest = JSON.stringify({ name, size, parts: total, mime, parent });
+    const manifestPath = `${dir}/${prefix}${name}.hxm.json`;
+    const mres = await putContent(env, settings, manifestPath, btoa(manifest), `manifest ${name}`);
+    if (!mres.ok) return json({ error: "manifest_failed" }, 502);
+  }
+
+  return json({ ok: true, part, total });
 }
 
 async function uploadFile(request, env) {
@@ -594,6 +710,16 @@ async function deleteFile(request, env) {
   const body = await request.json().catch(() => null);
   const name = safeName(body?.name || "");
   if (!name) return json({ error: "bad_name" }, 400);
+
+  if (body?.kind === "multipart") {
+    const parts = Number(body?.parts) || 0;
+    const base = `${userDir(user)}/${name}`;
+    for (let i = 1; i <= parts; i++) {
+      await deletePath(env, settings, `${base}.hxp${String(i).padStart(3, "0")}`, `delete part ${i} ${name}`);
+    }
+    await deletePath(env, settings, `${base}.hxm.json`, `delete manifest ${name}`);
+    return json({ ok: true });
+  }
 
   if (body?.kind === "release") {
     const assetId = Number(body?.asset_id);
@@ -977,6 +1103,7 @@ const ROUTES = {
   "GET files": listFiles,
   "POST mkdir": makeDir,
   "POST upload": uploadFile,
+  "POST part": uploadPart,
   "POST delete": deleteFile,
   "POST share": createShare,
   "GET raw": proxyRaw,

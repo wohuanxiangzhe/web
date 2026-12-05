@@ -605,7 +605,13 @@ async function listFiles(request, env) {
   if (res.ok) {
     const data = await res.json();
     items = (Array.isArray(data) ? data : [data])
-      .filter((it) => it && (it.type === "file" || it.type === "dir") && it.name !== ".gitkeep")
+      .filter(
+        (it) =>
+          it &&
+          (it.type === "file" || it.type === "dir") &&
+          it.name !== ".gitkeep" &&
+          it.name !== TRASH_DIR
+      )
       .map((it) => ({
         name: it.name,
         path: it.path.slice(dir.length + 1),
@@ -1054,6 +1060,105 @@ async function uploadFile(request, env) {
   return json({ ok: true, name, size: file.size, replaced: Boolean(sha) });
 }
 
+const TRASH_DIR = "_trash";
+
+function trashKey(user, name, origRel) {
+  const stamp = Date.now();
+  const enc = btoa(encodeURIComponent(origRel || name)).replace(/=+$/, "");
+  return `${TRASH_DIR}/${userDir(user)}/${stamp}__${enc}__${name}`;
+}
+
+async function listTrash(request, env) {
+  const user = await currentUser(request, env);
+  if (!user) return json({ error: "unauthorized" }, 401);
+
+  const settings = await getSettings(env);
+  if (!settings.owner) return json({ error: "no_repo" }, 400);
+
+  const base = `${TRASH_DIR}/${userDir(user)}`;
+  const res = await fetch(githubContentsUrl(settings.owner, settings.name, settings.branch, base), {
+    headers: githubHeaders(settings.token),
+  });
+  if (res.status === 404) return json({ ok: true, items: [] });
+  if (!res.ok) return json({ error: "github_error" }, 502);
+
+  const data = await res.json();
+  const items = (Array.isArray(data) ? data : [data])
+    .filter((it) => it.type === "file")
+    .map((it) => {
+      const parts = it.name.split("__");
+      const stamp = Number(parts[0]) || 0;
+      let orig = "";
+      try {
+        orig = decodeURIComponent(atob(parts[1] || ""));
+      } catch {
+        orig = "";
+      }
+      const name = parts.slice(2).join("__");
+      return {
+        trashPath: it.path,
+        name,
+        orig,
+        size: it.size || 0,
+        deletedAt: new Date(stamp).toISOString(),
+      };
+    })
+    .sort((a, b) => (a.deletedAt < b.deletedAt ? 1 : -1));
+
+  return json({ ok: true, items });
+}
+
+async function restoreTrash(request, env) {
+  const user = await currentUser(request, env);
+  if (!user) return json({ error: "unauthorized" }, 401);
+
+  const settings = await getSettings(env);
+  if (!settings.owner || !settings.token) return json({ error: "no_write" }, 400);
+
+  const body = await request.json().catch(() => null);
+  const trashPath = String(body?.trashPath || "");
+  if (!trashPath.startsWith(`${TRASH_DIR}/${userDir(user)}/`)) {
+    return json({ error: "forbidden" }, 403);
+  }
+
+  const parts = trashPath.split("/").pop().split("__");
+  let orig = "";
+  try {
+    orig = decodeURIComponent(atob(parts[1] || ""));
+  } catch {
+    orig = "";
+  }
+  const name = parts.slice(2).join("__");
+  const target = `${userDir(user)}/${orig || name}`;
+
+  const ok = await moveFile(env, settings, trashPath, target);
+  if (!ok) return json({ error: "restore_failed" }, 502);
+  return json({ ok: true, path: orig || name });
+}
+
+async function purgeTrash(request, env) {
+  const user = await currentUser(request, env);
+  if (!user) return json({ error: "unauthorized" }, 401);
+
+  const settings = await getSettings(env);
+  if (!settings.owner || !settings.token) return json({ error: "no_write" }, 400);
+
+  const body = await request.json().catch(() => null);
+  const base = `${TRASH_DIR}/${userDir(user)}`;
+
+  if (body?.all) {
+    const files = await walkFiles(env, settings, base);
+    for (const f of files) await deletePath(env, settings, f, "purge trash");
+    return json({ ok: true, deleted: files.length });
+  }
+
+  const trashPath = String(body?.trashPath || "");
+  if (!trashPath.startsWith(base + "/")) return json({ error: "forbidden" }, 403);
+  const ok = await deletePath(env, settings, trashPath, "purge");
+  if (!ok) return json({ error: "purge_failed" }, 502);
+  return json({ ok: true });
+}
+
 async function deleteFile(request, env) {
   const user = await currentUser(request, env);
   if (!user) return json({ error: "unauthorized" }, 401);
@@ -1097,19 +1202,10 @@ async function deleteFile(request, env) {
   if (!head.ok) return json({ error: "not_found", message: "文件不存在" }, 404);
   const meta = await head.json();
 
-  const res = await fetch(
-    `https://api.github.com/repos/${encodeURIComponent(settings.owner)}/${encodeURIComponent(
-      settings.name
-    )}/contents/${path.split("/").map(encodeURIComponent).join("/")}`,
-    {
-      method: "DELETE",
-      headers: { ...githubHeaders(settings.token), "Content-Type": "application/json" },
-      body: JSON.stringify({ message: `delete ${name}`, sha: meta.sha, branch }),
-    }
-  );
-
-  if (!res.ok) return json({ error: "delete_failed", status: res.status }, 502);
-  return json({ ok: true });
+  const to = trashKey(user, name, body?.orig || name);
+  const ok = await moveFile(env, settings, path, to);
+  if (!ok) return json({ error: "delete_failed", message: "删除失败" }, 502);
+  return json({ ok: true, trashed: true });
 }
 
 async function createShare(request, env) {
@@ -1279,7 +1375,13 @@ async function renderFolderShare(env, settings, row, dir) {
   if (res.ok) {
     const data = await res.json();
     items = (Array.isArray(data) ? data : [data])
-      .filter((it) => it && (it.type === "file" || it.type === "dir") && it.name !== ".gitkeep")
+      .filter(
+        (it) =>
+          it &&
+          (it.type === "file" || it.type === "dir") &&
+          it.name !== ".gitkeep" &&
+          it.name !== TRASH_DIR
+      )
       .sort((a, b) => (a.type === b.type ? a.name.localeCompare(b.name, "zh-CN") : a.type === "dir" ? -1 : 1));
   }
 
@@ -2290,6 +2392,9 @@ const ROUTES = {
   "GET dirs": listDirs,
   "POST move": moveItem,
   "POST delete": deleteFile,
+  "GET trash": listTrash,
+  "POST trash/restore": restoreTrash,
+  "POST trash/purge": purgeTrash,
   "POST share": createShare,
   "GET shares": listMyShares,
   "POST share/delete": deleteMyShare,

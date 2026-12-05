@@ -615,30 +615,48 @@
       img.alt = item.name;
       box.append(img);
     } else if (VID_RE.test(item.name)) {
-      box.textContent = "正在下载视频，完成后自动播放…";
-      try {
-        const res = await fetch(inlineUrl(item));
-        if (!res.ok) throw new Error("HTTP " + res.status);
-        const buf = await res.arrayBuffer();
-        releasePreviewBlob();
-        previewBlobUrl = URL.createObjectURL(new Blob([buf], { type: mediaMime(item.name) }));
+      const url = inlineUrl(item);
+      const v = document.createElement("video");
+      v.src = url;
+      v.controls = true;
+      v.playsInline = true;
+      v.preload = "metadata";
+      box.textContent = "";
+      box.append(v);
 
-        const v = document.createElement("video");
-        v.src = previewBlobUrl;
-        v.controls = true;
-        v.playsInline = true;
-        v.addEventListener("error", () => {
+      let switched = false;
+
+      // 流式播不了就整段下载再播
+      const switchToBlob = async () => {
+        if (switched) return;
+        switched = true;
+        try {
+          const res = await fetch(url);
+          if (!res.ok) throw new Error("HTTP " + res.status);
+          const buf = await res.arrayBuffer();
+          releasePreviewBlob();
+          previewBlobUrl = URL.createObjectURL(new Blob([buf], { type: mediaMime(item.name) }));
+          v.src = previewBlobUrl;
+          v.load();
+        } catch (err) {
           const hint = document.createElement("p");
           hint.style.cssText = "color:#dc2626;font-size:.84rem;margin:10px 0 0;line-height:1.7";
-          hint.textContent =
-            "文件已经完整下载到浏览器，但解码失败。这说明视频编码不被支持——iPhone 拍的 HEVC/H.265 最常见。用剪映或格式工厂转成 H.264 的 MP4 再传。";
+          hint.textContent = "视频加载失败：" + (err.message || "网络错误");
           box.append(hint);
-        });
-        box.textContent = "";
-        box.append(v);
-      } catch (err) {
-        box.textContent = "加载失败：" + (err.message || "网络错误");
-      }
+        }
+      };
+
+      v.addEventListener("error", switchToBlob);
+
+      // 三秒还没拿到元数据，说明流式不通，直接降级
+      setTimeout(() => {
+        if (!switched && v.readyState === 0) switchToBlob();
+      }, 3000);
+
+      v.addEventListener("loadedmetadata", () => {
+        if (switched) return;
+        v.play().catch(() => {});
+      });
     } else if (TXT_RE.test(item.name)) {
       box.textContent = "加载中…";
       try {

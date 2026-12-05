@@ -824,12 +824,52 @@
     },
   };
 
+  async function renameRelease(item) {
+    const next = window.prompt("新的名字（大文件会重新上传一遍）", item.name);
+    if (!next || !next.trim() || next.trim() === item.name) return;
+
+    const box = $("#uploadProgress");
+    box.hidden = false;
+    $("#upName").textContent = `正在搬移 ${item.name}`;
+    $("#upBar").style.width = "0%";
+
+    try {
+      const res = await fetch("/api/asset?id=" + encodeURIComponent(item.asset_id));
+      if (!res.ok) throw new Error("下载失败");
+      $("#upBar").style.width = "50%";
+
+      const blob = await res.blob();
+      const file = new File([blob], next.trim(), { type: item.mime || "application/octet-stream" });
+
+      const fd = new FormData();
+      fd.append("file", file);
+      fd.append("dir", pan.path);
+      await api("upload", { method: "POST", body: fd });
+      $("#upBar").style.width = "85%";
+
+      await api("delete", {
+        method: "POST",
+        body: { name: item.name, kind: "release", asset_id: item.asset_id },
+      });
+      $("#upBar").style.width = "100%";
+      toast("改名完成");
+      loadFiles(pan.path);
+    } catch (err) {
+      toast(err.message || "改名失败");
+    } finally {
+      setTimeout(() => { box.hidden = true; }, 500);
+    }
+  }
+
   async function renameItem(item) {
     if (item.kind === "release") {
       if (!prefs.get().hideReleaseRenameWarn) {
-        window.alert("这个文件存在 GitHub Releases 里，不支持改名。\n只能删了重新上传。\n\n（设置里可以关掉这个提示）");
+        const go = window.confirm(
+          "这个文件存在 GitHub Releases 里，改名要把文件重新上传一遍，可能要几十秒。\n\n继续吗？"
+        );
+        if (!go) return;
       }
-      return;
+      return renameRelease(item);
     }
     const next = window.prompt("新的名字", item.name);
     if (!next || !next.trim() || next.trim() === item.name) return;

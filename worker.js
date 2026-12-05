@@ -195,6 +195,11 @@ async function getSettings(env) {
     name: map.repo_name || "",
     branch: map.repo_branch || "main",
     token: map.repo_token || "",
+    // 备用仓库：专门放分片大文件，避免撑爆主仓库
+    owner2: map.repo2_owner || "",
+    name2: map.repo2_name || "",
+    branch2: map.repo2_branch || "main",
+    token2: map.repo2_token || "",
   };
 }
 
@@ -205,6 +210,24 @@ async function setSetting(env, key, value) {
   )
     .bind(key, value)
     .run();
+}
+
+// 分片大文件优先用备用仓库
+function repoFor(settings, useBackup) {
+  if (useBackup && settings.owner2) {
+    return {
+      owner: settings.owner2,
+      name: settings.name2,
+      branch: settings.branch2,
+      token: settings.token2 || settings.token,
+    };
+  }
+  return {
+    owner: settings.owner,
+    name: settings.name,
+    branch: settings.branch,
+    token: settings.token,
+  };
 }
 
 const publicRepo = (s) =>
@@ -625,6 +648,30 @@ async function saveSite(request, env) {
   await setSetting(env, "repo_branch", branch);
   await setSetting(env, "repo_token", token);
 
+  // 备用仓库（可选）：分片大文件存这里
+  const owner2 = String(body?.owner2 || "").trim();
+  const name2 = String(body?.name2 || "").trim();
+  const branch2 = String(body?.branch2 || "main").trim() || "main";
+  const token2 = String(body?.token2 || "").trim();
+
+  if (owner2 && name2) {
+    const check2 = await fetch(githubContentsUrl(owner2, name2, branch2, ""), {
+      headers: githubHeaders(token2 || token),
+    });
+    if (!check2.ok) {
+      return json({ error: "repo2_bad", message: "备用仓库读不到，检查名字和 Token" }, 400);
+    }
+    await setSetting(env, "repo2_owner", owner2);
+    await setSetting(env, "repo2_name", name2);
+    await setSetting(env, "repo2_branch", branch2);
+    await setSetting(env, "repo2_token", token2);
+  } else {
+    await setSetting(env, "repo2_owner", "");
+    await setSetting(env, "repo2_name", "");
+    await setSetting(env, "repo2_branch", "");
+    await setSetting(env, "repo2_token", "");
+  }
+
   return json({ ok: true, repo: { owner, name, branch, private: Boolean(token) } });
 }
 
@@ -696,6 +743,60 @@ async function listFiles(request, env) {
   }
 
   items = normal.concat(virtuals);
+
+  // 备用仓库里的分片文件
+  if (settings.owner2) {
+    try {
+      const r2 = repoFor(settings, true);
+      const res2 = await fetch(githubContentsUrl(r2.owner, r2.name, r2.branch, target), {
+        headers: githubHeaders(r2.token),
+      });
+      if (res2.ok) {
+        const data2 = await res2.json();
+        const items2 = (Array.isArray(data2) ? data2 : [data2])
+          .filter((it) => it && it.type === "file")
+          .map((it) => ({
+            name: it.name,
+            path: it.path.slice(dir.length + 1),
+            fullPath: it.path,
+            type: it.type,
+            size: it.size || 0,
+            sha: it.sha,
+            kind: "repo",
+            repo: "backup",
+          }));
+
+        const manifests2 = items2.filter((it) => it.name.endsWith(".hxm.json"));
+        const normal2 = items2.filter((it) => !it.name.includes(".hxp") && !it.name.endsWith(".hxm.json"));
+
+        for (const m of manifests2) {
+          try {
+            const meta = await fetch(
+              githubContentsUrl(r2.owner, r2.name, r2.branch, m.fullPath),
+              { headers: githubHeaders(r2.token) }
+            ).then((x) => x.json());
+            const d = JSON.parse(atob(String(meta.content || "").replace(/\n/g, "")));
+            normal2.push({
+              name: d.name,
+              path: m.path.replace(/\.hxm\.json$/, ""),
+              fullPath: m.fullPath.replace(/\.hxm\.json$/, ""),
+              type: "file",
+              size: d.size || 0,
+              kind: "multipart",
+              parts: d.parts || 0,
+              mime: d.mime || "application/octet-stream",
+              repo: "backup",
+            });
+          } catch {
+            /* 跳过坏清单 */
+          }
+        }
+        items = items.concat(normal2);
+      }
+    } catch {
+      /* 备用仓库读不到不影响主仓库 */
+    }
+  }
 
   if (!sub) {
     try {
@@ -1051,15 +1152,16 @@ async function uploadPart(request, env) {
   const dir = userDir(user);
   const prefix = parent ? parent + "/" : "";
   const content = await toBase64(file);
+  const r = repoFor(settings, true);
 
   const partPath = `${dir}/${prefix}${name}.hxp${String(part).padStart(3, "0")}`;
-  const res = await putContent(env, settings, partPath, content, `part ${part}/${total} ${name}`);
+  const res = await putContent(env, { ...settings, ...r }, partPath, content, `part ${part}/${total} ${name}`);
   if (!res.ok) return json({ error: "upload_failed", status: res.status }, 502);
 
   if (part === total) {
-    const manifest = JSON.stringify({ name, size, parts: total, mime, parent });
+    const manifest = JSON.stringify({ name, size, parts: total, mime, parent, repo: settings.owner2 ? "backup" : "main" });
     const manifestPath = `${dir}/${prefix}${name}.hxm.json`;
-    const mres = await putContent(env, settings, manifestPath, btoa(manifest), `manifest ${name}`);
+    const mres = await putContent(env, { ...settings, ...r }, manifestPath, btoa(manifest), `manifest ${name}`);
     if (!mres.ok) return json({ error: "manifest_failed" }, 502);
     await logActivity(env, user, "upload", name, size, partPath);
   }
@@ -1273,7 +1375,7 @@ async function deleteFile(request, env) {
   if (!user) return json({ error: "unauthorized" }, 401);
 
   const settings = await getSettings(env);
-  if (!settings.owner || !settings.token) return json({ error: "no_write" }, 400);
+  if (!r.owner || !r.token) return json({ error: "no_write" }, 400);
 
   const body = await request.json().catch(() => null);
   const name = safeName(body?.name || "");
@@ -1293,20 +1395,21 @@ async function deleteFile(request, env) {
     const assetId = Number(body?.asset_id);
     if (!assetId) return json({ error: "bad_asset" }, 400);
     const del = await fetch(
-      `https://api.github.com/repos/${encodeURIComponent(settings.owner)}/${encodeURIComponent(
-        settings.name
+      `https://api.github.com/repos/${encodeURIComponent(r.owner)}/${encodeURIComponent(
+        r.name
       )}/releases/assets/${assetId}`,
-      { method: "DELETE", headers: githubHeaders(settings.token) }
+      { method: "DELETE", headers: githubHeaders(r.token) }
     );
     if (!del.ok) return json({ error: "delete_failed", status: del.status }, 502);
     return json({ ok: true });
   }
 
+  const r = repoFor(settings, body?.repo === "backup");
   const path = `${userDir(user)}/${name}`;
-  const branch = settings.branch;
+  const branch = r.branch;
 
-  const head = await fetch(githubContentsUrl(settings.owner, settings.name, branch, path), {
-    headers: githubHeaders(settings.token),
+  const head = await fetch(githubContentsUrl(r.owner, r.name, branch, path), {
+    headers: githubHeaders(r.token),
   });
   if (!head.ok) return json({ error: "not_found", message: "文件不存在" }, 404);
   const meta = await head.json();
@@ -2142,20 +2245,21 @@ async function proxyRaw(request, env) {
   if (!user) return json({ error: "unauthorized" }, 401);
 
   const settings = await getSettings(env);
-  if (!settings.owner) return json({ error: "no_repo" }, 400);
+  if (!r.owner) return json({ error: "no_repo" }, 400);
 
   const url = new URL(request.url);
   const rel = safeRelPath(url.searchParams.get("path") || "");
   if (!rel) return json({ error: "bad_path" }, 400);
 
+  const r = repoFor(settings, url.searchParams.get("repo") === "backup");
   const path = `${userDir(user)}/${rel}`;
   const inline = url.searchParams.get("inline") === "1";
 
-  const upstream = githubHeaders(settings.token);
+  const upstream = githubHeaders(r.token);
   const range = request.headers.get("Range");
   if (range) upstream.Range = range;
 
-  const res = await fetch(githubRawUrl(settings.owner, settings.name, settings.branch, path), {
+  const res = await fetch(githubRawUrl(r.owner, r.name, r.branch, path), {
     headers: upstream,
   });
   if (!res.ok && res.status !== 206) {
@@ -2238,6 +2342,9 @@ async function adminStats(request, env) {
     users: Number(total?.n) || 0,
     admins: Number(admins?.n) || 0,
     repo: publicRepo(settings),
+    repo2: settings.owner2
+      ? { owner: settings.owner2, name: settings.name2, branch: settings.branch2 }
+      : null,
   });
 }
 
@@ -2246,7 +2353,7 @@ async function getAsset(request, env) {
   if (!user) return json({ error: "unauthorized" }, 401);
 
   const settings = await getSettings(env);
-  if (!settings.owner) return json({ error: "no_repo" }, 400);
+  if (!r.owner) return json({ error: "no_repo" }, 400);
 
   const url = new URL(request.url);
   const id = Number(url.searchParams.get("id"));
@@ -2254,13 +2361,13 @@ async function getAsset(request, env) {
   const wantDl = url.searchParams.get("dl") === "1";
   if (!id) return json({ error: "bad_id" }, 400);
 
-  const upstream = { ...githubHeaders(settings.token), Accept: "application/octet-stream" };
+  const upstream = { ...githubHeaders(r.token), Accept: "application/octet-stream" };
   const range = request.headers.get("Range");
   if (range) upstream.Range = range;
 
   const res = await fetch(
-    `https://api.github.com/repos/${encodeURIComponent(settings.owner)}/${encodeURIComponent(
-      settings.name
+    `https://api.github.com/repos/${encodeURIComponent(r.owner)}/${encodeURIComponent(
+      r.name
     )}/releases/assets/${id}`,
     { headers: upstream }
   );

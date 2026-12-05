@@ -1,0 +1,667 @@
+/* 幻想 · 前端逻辑（按 body[data-page] 分发） */
+(() => {
+  "use strict";
+
+  const $ = (sel) => document.querySelector(sel);
+  const page = document.body.dataset.page;
+
+  /* ---------- 公共 ---------- */
+
+  function toast(msg) {
+    const el = $("#toast");
+    if (!el) return;
+    el.textContent = msg;
+    el.classList.add("show");
+    clearTimeout(toast._t);
+    toast._t = setTimeout(() => el.classList.remove("show"), 2400);
+  }
+
+  async function api(path, options = {}) {
+    const init = { credentials: "same-origin", ...options };
+    if (options.body && typeof options.body !== "string") {
+      init.body = JSON.stringify(options.body);
+    }
+    if (init.body) init.headers = { "Content-Type": "application/json", ...(options.headers || {}) };
+
+    const res = await fetch("/api/" + path, init);
+    let data = {};
+    try {
+      data = await res.json();
+    } catch {
+      data = {};
+    }
+    if (!res.ok) {
+      const err = new Error(data.message || data.error || "请求失败（" + res.status + "）");
+      err.code = data.error;
+      err.status = res.status;
+      throw err;
+    }
+    return data;
+  }
+
+  function initNav() {
+    const nav = $("#nav");
+    if (!nav) return;
+    const onScroll = () => nav.classList.toggle("scrolled", window.scrollY > 8);
+    onScroll();
+    window.addEventListener("scroll", onScroll, { passive: true });
+  }
+
+  function escapeHtml(s) {
+    return String(s).replace(/[&<>"']/g, (c) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" }[c]));
+  }
+
+  /* ---------- 文件类型 ---------- */
+
+  const TYPES = {
+    html: ["HTML", "#6366f1,#06b6d4"], htm: ["HTML", "#6366f1,#06b6d4"],
+    css: ["CSS", "#0ea5e9,#6366f1"], js: ["JS", "#f59e0b,#ec4899"],
+    json: ["JSON", "#22c55e,#06b6d4"], md: ["MD", "#64748b,#94a3b8"],
+    txt: ["TXT", "#64748b,#94a3b8"], pdf: ["PDF", "#ef4444,#f59e0b"],
+    png: ["PNG", "#ec4899,#8b5cf6"], jpg: ["JPG", "#ec4899,#8b5cf6"],
+    jpeg: ["JPG", "#ec4899,#8b5cf6"], gif: ["GIF", "#ec4899,#8b5cf6"],
+    webp: ["WEBP", "#ec4899,#8b5cf6"], svg: ["SVG", "#06b6d4,#6366f1"],
+    zip: ["ZIP", "#f59e0b,#ef4444"], "7z": ["7Z", "#f59e0b,#ef4444"],
+    rar: ["RAR", "#f59e0b,#ef4444"], gz: ["GZ", "#f59e0b,#ef4444"],
+    tar: ["TAR", "#f59e0b,#ef4444"], mp4: ["MP4", "#0ea5e9,#8b5cf6"],
+    mp3: ["MP3", "#22c55e,#0ea5e9"], apk: ["APK", "#22c55e,#06b6d4"],
+    exe: ["EXE", "#6366f1,#0ea5e9"], doc: ["DOC", "#2563eb,#6366f1"],
+    docx: ["DOC", "#2563eb,#6366f1"], xls: ["XLS", "#16a34a,#22c55e"],
+    xlsx: ["XLS", "#16a34a,#22c55e"], ppt: ["PPT", "#ef4444,#f59e0b"],
+    pptx: ["PPT", "#ef4444,#f59e0b"],
+  };
+
+  const ext = (name) => {
+    const i = name.lastIndexOf(".");
+    return i > 0 ? name.slice(i + 1).toLowerCase() : "";
+  };
+
+  function humanSize(bytes) {
+    if (!bytes) return "";
+    const u = ["B", "KB", "MB", "GB"];
+    let i = 0;
+    let n = bytes;
+    while (n >= 1024 && i < u.length - 1) {
+      n /= 1024;
+      i++;
+    }
+    return (i === 0 ? n : n.toFixed(n < 10 ? 1 : 0)) + " " + u[i];
+  }
+
+  /* ---------- 主页 ---------- */
+
+  async function initHome() {
+    try {
+      const { user } = await api("me");
+      if (!user) return;
+      const cta = $("#navCta");
+      if (cta) {
+        cta.textContent = "进入资源库";
+        cta.href = "/pan.html";
+      }
+    } catch {
+      /* 接口不可用时保持默认文案 */
+    }
+  }
+
+  /* ---------- 登录 / 注册 ---------- */
+
+  function initAuth() {
+    const form = $("#authForm");
+    if (!form) return;
+
+    const tabLogin = $("#tabLogin");
+    const tabRegister = $("#tabRegister");
+    const title = $("#authTitle");
+    const sub = $("#authSub");
+    const submit = $("#submitBtn");
+    const confirmField = $("#confirmField");
+    const alertBox = $("#alert");
+    const foot = $("#authFoot");
+    let mode = new URLSearchParams(location.search).get("mode") === "register" ? "register" : "login";
+
+    function setMode(next) {
+      mode = next;
+      const isReg = mode === "register";
+      tabLogin.classList.toggle("active", !isReg);
+      tabRegister.classList.toggle("active", isReg);
+      title.textContent = isReg ? "创建账号" : "欢迎回来";
+      sub.textContent = isReg ? "注册后直接进入资源库" : "登录后进入资源库";
+      submit.textContent = isReg ? "注册并进入" : "登录";
+      confirmField.hidden = !isReg;
+      $("#password").autocomplete = isReg ? "new-password" : "current-password";
+      foot.innerHTML = isReg
+        ? '已经有账号了？<a href="#" id="switchLink" style="color:var(--brand);font-weight:600">去登录</a>'
+        : '还没有账号？<a href="#" id="switchLink" style="color:var(--brand);font-weight:600">去注册</a>';
+      foot.querySelector("#switchLink").addEventListener("click", (e) => {
+        e.preventDefault();
+        setMode(isReg ? "login" : "register");
+      });
+      hideAlert();
+    }
+
+    function showAlert(msg, kind = "error") {
+      alertBox.textContent = msg;
+      alertBox.className = "alert show " + kind;
+    }
+    function hideAlert() {
+      alertBox.className = "alert";
+    }
+
+    tabLogin.addEventListener("click", () => setMode("login"));
+    tabRegister.addEventListener("click", () => setMode("register"));
+    foot.querySelector("#switchLink").addEventListener("click", (e) => {
+      e.preventDefault();
+      setMode("login");
+    });
+
+    form.addEventListener("submit", async (e) => {
+      e.preventDefault();
+      hideAlert();
+
+      const username = $("#username").value.trim();
+      const password = $("#password").value;
+
+      if (username.length < 2) return showAlert("用户名至少 2 个字符");
+      if (password.length < 6) return showAlert("密码至少 6 位");
+      if (mode === "register" && $("#confirm").value !== password) return showAlert("两次输入的密码不一样");
+
+      submit.disabled = true;
+      const label = submit.textContent;
+      submit.textContent = mode === "register" ? "注册中…" : "登录中…";
+
+      try {
+        await api(mode === "register" ? "register" : "login", {
+          method: "POST",
+          body: { username, password },
+        });
+        location.href = "/pan.html";
+      } catch (err) {
+        showAlert(err.message || "出错了，再试一次");
+        submit.disabled = false;
+        submit.textContent = label;
+      }
+    });
+
+    setMode(mode);
+  }
+
+  /* ---------- 网盘 ---------- */
+
+  const pan = {
+    user: null,
+    admin: false,
+    repo: null,
+    path: "",
+    items: [],
+    loading: false,
+    error: null,
+  };
+
+  function initPan() {
+    if (!$("#panState")) return;
+
+    $("#btnLogout").addEventListener("click", async () => {
+      try { await api("logout", { method: "POST" }); } catch { /* 忽略 */ }
+      location.href = "/";
+    });
+
+    $("#btnRefresh").addEventListener("click", () => loadFiles(pan.path));
+    $("#btnAdminEdit").addEventListener("click", () => showAdmin());
+
+    $("#repoForm").addEventListener("submit", async (e) => {
+      e.preventDefault();
+      const alertBox = $("#repoAlert");
+      alertBox.className = "alert";
+
+      const owner = $("#repoOwner").value.trim();
+      const name = $("#repoName").value.trim();
+      const branch = $("#repoBranch").value.trim() || "main";
+      const token = $("#repoToken").value.trim();
+
+      if (!owner || !name) {
+        alertBox.textContent = "仓库用户名和仓库名都要填";
+        alertBox.className = "alert show error";
+        return;
+      }
+
+      const btn = $("#repoSubmit");
+      btn.disabled = true;
+      btn.textContent = "验证中…";
+      try {
+        const data = await api("site", { method: "POST", body: { owner, name, branch, token } });
+        pan.repo = data.repo;
+        pan.path = "";
+        showPan();
+        loadFiles("");
+        toast("资源库已设置");
+      } catch (err) {
+        alertBox.textContent = err.message || "设置失败";
+        alertBox.className = "alert show error";
+        btn.disabled = false;
+        btn.textContent = "保存并开始";
+      }
+    });
+
+    let timer = 0;
+    $("#q").addEventListener("input", () => {
+      clearTimeout(timer);
+      timer = setTimeout(renderFiles, 120);
+    });
+
+    boot();
+  }
+
+  async function boot() {
+    try {
+      const { user } = await api("me");
+      if (!user) return showGuest();
+
+      pan.user = user;
+      pan.admin = Boolean(user.admin);
+      setUserChip(user.username);
+
+      const site = await api("site");
+      pan.repo = site.repo;
+      pan.admin = Boolean(site.admin);
+
+      if (site.repo) {
+        showPan();
+        loadFiles("");
+      } else if (site.admin) {
+        showAdmin();
+      } else {
+        showNoRepo();
+      }
+    } catch {
+      showGuest();
+    }
+  }
+
+  function hideAll() {
+    ["loadingState", "guestState", "noRepoState", "adminState", "panState"].forEach((id) => {
+      const el = $("#" + id);
+      if (el) el.hidden = true;
+    });
+  }
+
+  function setUserChip(username) {
+    $("#userChip").hidden = false;
+    $("#userName").textContent = username;
+    $("#userAva").textContent = (username || "幻").charAt(0).toUpperCase();
+    $("#btnLogout").hidden = false;
+    const loginBtn = $("#btnLogin");
+    if (loginBtn) loginBtn.hidden = true;
+  }
+
+  function showGuest() {
+    hideAll();
+    $("#guestState").hidden = false;
+    $("#btnLogin").hidden = false;
+  }
+
+  function showNoRepo() {
+    hideAll();
+    $("#noRepoState").hidden = false;
+  }
+
+  function showAdmin() {
+    hideAll();
+    $("#adminState").hidden = false;
+    $("#repoSubmit").disabled = false;
+    $("#repoSubmit").textContent = "保存并开始";
+    if (pan.repo) {
+      $("#repoOwner").value = pan.repo.owner || "";
+      $("#repoName").value = pan.repo.name || "";
+      $("#repoBranch").value = pan.repo.branch || "main";
+      $("#repoToken").value = "";
+    }
+    window.scrollTo({ top: 0, behavior: "smooth" });
+  }
+
+  function showPan() {
+    hideAll();
+    $("#panState").hidden = false;
+
+    const repo = pan.repo;
+    $("#repoLabel").textContent = repo ? repo.owner + " / " + repo.name : "幻想";
+    $("#repoAva").textContent = (repo && repo.name ? repo.name : "幻").charAt(0).toUpperCase();
+    $("#btnAdminEdit").hidden = !pan.admin;
+    const adminPage = $("#btnAdminPage");
+    if (adminPage) adminPage.hidden = !pan.admin;
+
+    const up = $("#btnUpload");
+    if (pan.admin && repo) {
+      up.hidden = false;
+      up.href =
+        "https://github.com/" +
+        encodeURIComponent(repo.owner) +
+        "/" +
+        encodeURIComponent(repo.name) +
+        "/upload/" +
+        encodeURIComponent(repo.branch || "main");
+    } else {
+      up.hidden = true;
+    }
+  }
+
+  async function loadFiles(path) {
+    pan.path = path || "";
+    pan.loading = true;
+    pan.error = null;
+    renderFiles();
+    try {
+      const data = await api("files?path=" + encodeURIComponent(pan.path));
+      pan.items = data.items || [];
+    } catch (err) {
+      pan.items = [];
+      pan.error = err.message || "读取失败";
+    } finally {
+      pan.loading = false;
+      renderFiles();
+    }
+  }
+
+  function downloadUrl(item) {
+    const repo = pan.repo;
+    if (repo.private) return "/api/raw?path=" + encodeURIComponent(item.path);
+    return (
+      "https://cdn.jsdelivr.net/gh/" +
+      repo.owner +
+      "/" +
+      repo.name +
+      "@" +
+      encodeURIComponent(repo.branch || "main") +
+      "/" +
+      item.path.split("/").map(encodeURIComponent).join("/")
+    );
+  }
+
+  function renderFiles() {
+    const panel = $("#panel");
+    const crumbs = $("#crumbs");
+    if (!panel) return;
+
+    renderCrumbs(crumbs);
+
+    if (pan.loading) {
+      panel.innerHTML = '<div class="state"><b>读取中</b>正在拉取目录。</div>';
+      return;
+    }
+    if (pan.error) {
+      panel.innerHTML =
+        '<div class="state"><b>读取失败</b>' +
+        escapeHtml(pan.error) +
+        '<div class="hint"><button class="btn btn-ghost btn-sm" id="retryBtn" type="button">重试</button></div></div>';
+      const retry = $("#retryBtn");
+      if (retry) retry.addEventListener("click", () => loadFiles(pan.path));
+      return;
+    }
+
+    const q = ($("#q").value || "").trim().toLowerCase();
+    const items = pan.items
+      .filter((it) => !q || it.name.toLowerCase().includes(q))
+      .sort((a, b) => {
+        if (a.type !== b.type) return a.type === "dir" ? -1 : 1;
+        return a.name.localeCompare(b.name, "zh-CN");
+      });
+
+    if (!items.length) {
+      panel.innerHTML = q
+        ? '<div class="state"><b>没有匹配的文件</b>换个关键词试试。</div>'
+        : '<div class="state"><b>这里还是空的</b>文件放进来之后，刷新就能看到。</div>';
+      return;
+    }
+
+    panel.textContent = "";
+    items.forEach((it) => panel.append(fileRow(it)));
+  }
+
+  function fileRow(item) {
+    const isDir = item.type === "dir";
+    const e = ext(item.name);
+    const [label, colors] = TYPES[e] || ["FILE", "#94a3b8,#64748b"];
+
+    const row = document.createElement("div");
+    row.className = "row" + (isDir ? " dir" : "");
+
+    const badge = document.createElement("div");
+    badge.className = "badge";
+    badge.textContent = isDir ? "DIR" : label;
+    badge.style.background = isDir
+      ? "linear-gradient(135deg,#6366f1,#06b6d4)"
+      : "linear-gradient(135deg," + colors + ")";
+
+    const meta = document.createElement("div");
+    meta.className = "meta";
+    const name = document.createElement("div");
+    name.className = "name";
+    name.textContent = item.name;
+    const sub = document.createElement("div");
+    sub.className = "sub";
+    sub.textContent = isDir ? "文件夹" : humanSize(item.size);
+    meta.append(name, sub);
+    row.append(badge, meta);
+
+    if (isDir) {
+      row.addEventListener("click", () => {
+        loadFiles(pan.path ? pan.path + "/" + item.name : item.name);
+      });
+      return row;
+    }
+
+    const actions = document.createElement("div");
+    actions.className = "actions";
+
+    const dl = document.createElement("a");
+    dl.className = "act";
+    dl.href = downloadUrl(item);
+    dl.target = "_blank";
+    dl.rel = "noopener";
+    dl.title = "下载";
+    dl.innerHTML =
+      '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8"><path d="M12 3v12"/><path d="m7 11 5 5 5-5"/><path d="M5 21h14"/></svg>';
+
+    const cp = document.createElement("button");
+    cp.className = "act";
+    cp.type = "button";
+    cp.title = "复制下载链接";
+    cp.innerHTML =
+      '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8"><rect x="9" y="9" width="11" height="11" rx="2"/><path d="M5 15V5a2 2 0 0 1 2-2h8"/></svg>';
+    cp.addEventListener("click", async () => {
+      const link = new URL(downloadUrl(item), location.origin).href;
+      try {
+        await navigator.clipboard.writeText(link);
+        toast("链接已复制");
+      } catch {
+        window.prompt("复制这个链接：", link);
+      }
+    });
+
+    actions.append(dl, cp);
+    row.append(actions);
+    return row;
+  }
+
+  function renderCrumbs(box) {
+    if (!box) return;
+    box.textContent = "";
+
+    const home = document.createElement("button");
+    home.type = "button";
+    home.textContent = "全部文件";
+    home.addEventListener("click", () => loadFiles(""));
+    box.append(home);
+
+    if (!pan.path) return;
+    let acc = "";
+    pan.path.split("/").forEach((part) => {
+      const sep = document.createElement("span");
+      sep.className = "sep";
+      sep.textContent = "/";
+      box.append(sep);
+      acc = acc ? acc + "/" + part : part;
+      const target = acc;
+      const b = document.createElement("button");
+      b.type = "button";
+      b.textContent = part;
+      b.addEventListener("click", () => loadFiles(target));
+      box.append(b);
+    });
+  }
+
+  /* ---------- 管理 ---------- */
+
+  function initAdmin() {
+    if (!$("#adminBody")) return;
+
+    $("#btnLogout").addEventListener("click", async () => {
+      try { await api("logout", { method: "POST" }); } catch { /* 忽略 */ }
+      location.href = "/";
+    });
+
+    $("#btnReloadUsers").addEventListener("click", () => loadUsers());
+
+    $("#repoForm").addEventListener("submit", async (e) => {
+      e.preventDefault();
+      const alertBox = $("#repoAlert");
+      alertBox.className = "alert";
+
+      const owner = $("#repoOwner").value.trim();
+      const name = $("#repoName").value.trim();
+      const branch = $("#repoBranch").value.trim() || "main";
+      const token = $("#repoToken").value.trim();
+
+      if (!owner || !name) {
+        alertBox.textContent = "仓库用户名和仓库名都要填";
+        alertBox.className = "alert show error";
+        return;
+      }
+
+      const btn = $("#repoSubmit");
+      btn.disabled = true;
+      btn.textContent = "验证中…";
+      try {
+        const data = await api("site", { method: "POST", body: { owner, name, branch, token } });
+        $("#statRepo").textContent = data.repo.owner + " / " + data.repo.name;
+        toast("资源库已保存");
+      } catch (err) {
+        alertBox.textContent = err.message || "保存失败";
+        alertBox.className = "alert show error";
+      } finally {
+        btn.disabled = false;
+        btn.textContent = "保存资源库";
+      }
+    });
+
+    bootAdmin();
+  }
+
+  async function bootAdmin() {
+    try {
+      const { user } = await api("me");
+      if (!user || !user.admin) return denyAdmin();
+      setUserChip(user.username);
+      $("#loadingState").hidden = true;
+      $("#adminBody").hidden = false;
+      await Promise.all([loadStats(), loadUsers()]);
+    } catch {
+      denyAdmin();
+    }
+  }
+
+  function denyAdmin() {
+    const loading = $("#loadingState");
+    const body = $("#adminBody");
+    if (loading) loading.hidden = true;
+    if (body) body.hidden = true;
+    $("#denyState").hidden = false;
+  }
+
+  async function loadStats() {
+    const data = await api("admin/stats");
+    $("#statUsers").textContent = data.users;
+    $("#statAdmins").textContent = data.admins;
+    $("#statRepo").textContent = data.repo ? data.repo.owner + " / " + data.repo.name : "还没设置";
+    if (data.repo) {
+      $("#repoOwner").value = data.repo.owner;
+      $("#repoName").value = data.repo.name;
+      $("#repoBranch").value = data.repo.branch || "main";
+    }
+  }
+
+  async function loadUsers() {
+    const data = await api("admin/users");
+    const box = $("#userList");
+    box.textContent = "";
+    $("#userCount").textContent = (data.users || []).length + " 个账号";
+
+    (data.users || []).forEach((u) => {
+      const row = document.createElement("div");
+      row.className = "user-row";
+
+      const meta = document.createElement("div");
+      meta.className = "meta";
+      const nm = document.createElement("div");
+      nm.className = "u-name";
+      nm.textContent = u.username;
+      const sub = document.createElement("div");
+      sub.className = "u-sub";
+      const when = u.created_at ? new Date(u.created_at).toLocaleDateString("zh-CN") : "";
+      sub.textContent = (u.role === "admin" ? "管理员" : "普通用户") + (when ? " · " + when : "");
+      meta.append(nm, sub);
+
+      const role = document.createElement("span");
+      role.className = "pill-role " + (u.role === "admin" ? "admin" : "user");
+      role.textContent = u.role === "admin" ? "站长" : "用户";
+
+      const actions = document.createElement("div");
+      actions.className = "actions";
+
+      const pw = document.createElement("button");
+      pw.className = "btn btn-ghost btn-sm";
+      pw.type = "button";
+      pw.textContent = "改密码";
+      pw.addEventListener("click", async () => {
+        const next = window.prompt("给 " + u.username + " 设置新密码（至少 6 位）");
+        if (!next) return;
+        try {
+          await api("admin/password", { method: "POST", body: { id: u.id, password: next } });
+          toast("密码已改，对方需要重新登录");
+        } catch (err) {
+          toast(err.message || "改密码失败");
+        }
+      });
+
+      const del = document.createElement("button");
+      del.className = "btn btn-ghost btn-sm";
+      del.type = "button";
+      del.textContent = "删除";
+      del.addEventListener("click", async () => {
+        if (!window.confirm("确定删除 " + u.username + " 吗？这个操作不可恢复。")) return;
+        try {
+          await api("admin/delete", { method: "POST", body: { id: u.id } });
+          toast("已删除");
+          loadUsers();
+          loadStats();
+        } catch (err) {
+          toast(err.message || "删除失败");
+        }
+      });
+
+      actions.append(pw, del);
+      row.append(meta, role, actions);
+      box.append(row);
+    });
+  }
+
+  /* ---------- 启动 ---------- */
+
+  document.addEventListener("DOMContentLoaded", () => {
+    initNav();
+    if (page === "home") initHome();
+    if (page === "auth") initAuth();
+    if (page === "pan") initPan();
+    if (page === "admin") initAdmin();
+  });
+})();

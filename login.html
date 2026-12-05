@@ -1,0 +1,61 @@
+<!doctype html>
+<html lang="zh-CN">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<title>登录 · 幻想</title>
+<meta name="theme-color" content="#fbfbfd">
+<link rel="icon" href="/favicon.svg" type="image/svg+xml">
+<link rel="stylesheet" href="/style.css">
+</head>
+<body data-page="auth">
+
+<header class="nav" id="nav">
+  <a class="brand" href="/"><span class="brand-mark">幻</span>幻想</a>
+  <nav class="nav-links">
+    <a href="/">主页</a>
+    <a href="/pan.html">资源库</a>
+  </nav>
+  <a class="btn btn-ghost btn-sm" href="/">返回</a>
+</header>
+
+<main class="wrap auth-wrap">
+  <div class="page-narrow">
+    <div class="auth-card">
+      <div class="auth-head">
+        <h2 id="authTitle">欢迎回来</h2>
+        <p id="authSub">登录后进入资源库</p>
+      </div>
+
+      <div class="tabs" role="tablist">
+        <button class="tab active" id="tabLogin" type="button" role="tab">登录</button>
+        <button class="tab" id="tabRegister" type="button" role="tab">注册</button>
+      </div>
+
+      <div class="alert" id="alert" role="alert"></div>
+
+      <form id="authForm" autocomplete="on" novalidate>
+        <div class="field">
+          <label for="username">用户名</label>
+          <input id="username" name="username" type="text" maxlength="20" placeholder="给自己起个名字" autocomplete="username" required>
+        </div>
+        <div class="field">
+          <label for="password">密码</label>
+          <input id="password" name="password" type="password" maxlength="72" placeholder="至少 6 位" autocomplete="current-password" required>
+        </div>
+        <div class="field" id="confirmField" hidden>
+          <label for="confirm">再输一次密码</label>
+          <input id="confirm" name="confirm" type="password" maxlength="72" placeholder="确认密码" autocomplete="new-password">
+        </div>
+        <button class="btn btn-primary btn-block" type="submit" id="submitBtn">登录</button>
+      </form>
+
+      <p class="auth-foot" id="authFoot">还没有账号？<a href="#" id="switchLink" style="color:var(--brand);font-weight:600">去注册</a></p>
+    </div>
+  </div>
+</main>
+
+<div class="toast" id="toast" role="status" aria-live="polite"></div>
+<script src="/app.js" defer></script>
+</body>
+</html>

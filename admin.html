@@ -1,0 +1,90 @@
+<!doctype html>
+<html lang="zh-CN">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<title>管理 · 幻想</title>
+<meta name="theme-color" content="#fbfbfd">
+<link rel="icon" href="/favicon.svg" type="image/svg+xml">
+<link rel="stylesheet" href="/style.css">
+</head>
+<body data-page="admin">
+
+<header class="nav" id="nav">
+  <a class="brand" href="/"><span class="brand-mark">幻</span>幻想</a>
+  <nav class="nav-links">
+    <a href="/">主页</a>
+    <a href="/pan.html">资源库</a>
+    <a href="/admin.html">管理</a>
+  </nav>
+  <span class="user-chip" id="userChip" hidden>
+    <span class="ava" id="userAva">幻</span>
+    <span id="userName">—</span>
+  </span>
+  <button class="btn btn-ghost btn-sm" id="btnLogout" type="button" hidden>退出</button>
+</header>
+
+<main class="wrap pan-wrap">
+
+  <div class="state" id="loadingState"><b>正在打开管理…</b></div>
+
+  <div id="denyState" hidden>
+    <div class="state">
+      <b>这里只有站长能进</b>
+      <div class="hint"><a class="btn btn-primary" href="/login.html">去登录</a></div>
+    </div>
+  </div>
+
+  <section id="adminBody" hidden>
+    <h2 style="font-size:1.5rem;margin-bottom:4px">管理</h2>
+    <p style="color:var(--ink-2);font-size:.9rem;margin:0 0 20px">站长面板。改资源库、看用户、管账号。</p>
+
+    <div class="stat-grid" id="statGrid">
+      <div class="stat-box"><b id="statUsers">—</b><span>注册用户</span></div>
+      <div class="stat-box"><b id="statAdmins">—</b><span>管理员</span></div>
+      <div class="stat-box"><b id="statRepo" style="font-size:.95rem;line-height:1.5">—</b><span>当前资源库</span></div>
+    </div>
+
+    <div class="card" style="margin-top:18px">
+      <h3>资源库</h3>
+      <p style="margin:8px 0 18px;color:var(--ink-2);font-size:.88rem">改这里，所有用户刷新后看到的就是新内容。</p>
+      <form id="repoForm" novalidate>
+        <div class="alert" id="repoAlert" role="alert"></div>
+        <div class="field">
+          <label for="repoOwner">GitHub 用户名</label>
+          <input id="repoOwner" type="text" placeholder="octocat" autocomplete="off" required>
+        </div>
+        <div class="field">
+          <label for="repoName">仓库名</label>
+          <input id="repoName" type="text" placeholder="files" autocomplete="off" required>
+        </div>
+        <div class="field">
+          <label for="repoBranch">分支</label>
+          <input id="repoBranch" type="text" placeholder="main" value="main" autocomplete="off">
+        </div>
+        <div class="field">
+          <label for="repoToken">只读 Token（可选）</label>
+          <input id="repoToken" type="password" placeholder="私有仓库才需要" autocomplete="off">
+        </div>
+        <button class="btn btn-primary" type="submit" id="repoSubmit">保存资源库</button>
+      </form>
+    </div>
+
+    <div class="panel" style="margin-top:18px">
+      <div class="row" style="background:#fafaff">
+        <div class="meta">
+          <div class="name">用户</div>
+          <div class="sub" id="userCount">—</div>
+        </div>
+        <button class="btn btn-ghost btn-sm" id="btnReloadUsers" type="button">刷新</button>
+      </div>
+      <div id="userList"></div>
+    </div>
+  </section>
+
+</main>
+
+<div class="toast" id="toast" role="status" aria-live="polite"></div>
+<script src="/app.js" defer></script>
+</body>
+</html>

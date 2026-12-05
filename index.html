@@ -1,0 +1,94 @@
+<!doctype html>
+<html lang="zh-CN">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<title>幻想</title>
+<meta name="description" content="一个安静的资源站。注册一个账号，就能看到这里收着的全部文件。">
+<meta name="theme-color" content="#fbfbfd">
+<link rel="icon" href="/favicon.svg" type="image/svg+xml">
+<link rel="stylesheet" href="/style.css">
+</head>
+<body data-page="home">
+
+<header class="nav" id="nav">
+  <a class="brand" href="/"><span class="brand-mark">幻</span>幻想</a>
+  <nav class="nav-links">
+    <a href="/#features">有什么</a>
+    <a href="/#how">怎么用</a>
+    <a href="/pan.html">资源库</a>
+  </nav>
+  <a class="btn btn-primary btn-sm" href="/login.html" id="navCta">登录 / 注册</a>
+</header>
+
+<main class="wrap">
+  <section class="hero">
+    <h1>想要的文件，<br>都在这里</h1>
+    <p class="lead">注册一个账号，就能看到这里收着的全部文件。点开、下载、复制链接，随手拿走。</p>
+    <div class="hero-actions">
+      <a class="btn btn-primary" href="/login.html?mode=register">创建账号</a>
+      <a class="btn btn-ghost" href="/pan.html">进入资源库</a>
+    </div>
+    <p class="hero-note">注册免费 · 一个账号通用</p>
+  </section>
+
+  <section id="features">
+    <div class="grid-3">
+      <article class="card">
+        <div class="card-icon">
+          <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.6"><rect x="4" y="10" width="16" height="11" rx="2.5"/><path d="M8 10V7a4 4 0 0 1 8 0v3"/></svg>
+        </div>
+        <h3>一个账号</h3>
+        <p>注册一次，之后直接进。登录状态会记住，不用每次都输密码。</p>
+      </article>
+      <article class="card">
+        <div class="card-icon">
+          <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.6"><path d="M4 7h16M4 12h16M4 17h10"/><circle cx="19" cy="17" r="2"/></svg>
+        </div>
+        <h3>一个资源库</h3>
+        <p>文件都收在同一个地方，按目录分好。想找什么，翻两下就到。</p>
+      </article>
+      <article class="card">
+        <div class="card-icon">
+          <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.6"><path d="M10 13a5 5 0 0 0 7 0l3-3a5 5 0 0 0-7-7l-1 1"/><path d="M14 11a5 5 0 0 0-7 0l-3 3a5 5 0 0 0 7 7l1-1"/></svg>
+        </div>
+        <h3>一条直链</h3>
+        <p>每个文件都能复制一条链接，发给别人就能直接下载，不用注册。</p>
+      </article>
+    </div>
+  </section>
+
+  <section class="section" id="how">
+    <div class="section-head">
+      <h2>三步，开始用</h2>
+      <p>不用装客户端，打开网页就行。</p>
+    </div>
+    <div class="steps">
+      <div class="step">
+        <b class="num">1</b>
+        <h4>注册</h4>
+        <p>用户名加密码，密码六位以上。注册完直接进去，不用再登录一次。</p>
+      </div>
+      <div class="step">
+        <b class="num">2</b>
+        <h4>进来</h4>
+        <p>登录后就是资源库，全部文件都在里面，可以按目录翻，也可以搜。</p>
+      </div>
+      <div class="step">
+        <b class="num">3</b>
+        <h4>拿走</h4>
+        <p>点箭头下载，或者复制直链发给别人。想分享哪个，复制哪个。</p>
+      </div>
+    </div>
+  </section>
+</main>
+
+<footer class="foot">
+  <strong>幻想</strong>
+  <p style="margin:8px 0 0">一个安静的地方，放着一些文件。</p>
+</footer>
+
+<div class="toast" id="toast" role="status" aria-live="polite"></div>
+<script src="/app.js" defer></script>
+</body>
+</html>

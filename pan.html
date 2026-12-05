@@ -1,0 +1,101 @@
+<!doctype html>
+<html lang="zh-CN">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<title>资源库 · 幻想</title>
+<meta name="theme-color" content="#fbfbfd">
+<link rel="icon" href="/favicon.svg" type="image/svg+xml">
+<link rel="stylesheet" href="/style.css">
+</head>
+<body data-page="pan">
+
+<header class="nav" id="nav">
+  <a class="brand" href="/"><span class="brand-mark">幻</span>幻想</a>
+  <nav class="nav-links">
+    <a href="/">主页</a>
+    <a href="/pan.html">资源库</a>
+  </nav>
+  <span class="user-chip" id="userChip" hidden>
+    <span class="ava" id="userAva">幻</span>
+    <span id="userName">—</span>
+  </span>
+  <button class="btn btn-ghost btn-sm" id="btnLogout" type="button" hidden>退出</button>
+  <a class="btn btn-primary btn-sm" href="/login.html" id="btnLogin" hidden>登录</a>
+</header>
+
+<main class="wrap pan-wrap">
+
+  <div class="state" id="loadingState"><b>正在打开幻想…</b></div>
+
+  <div id="guestState" hidden>
+    <div class="state">
+      <b>还没有登录</b>
+      登录后才能进入幻想。
+      <div class="hint"><a class="btn btn-primary" href="/login.html">去登录</a></div>
+    </div>
+  </div>
+
+  <div id="noRepoState" hidden>
+    <div class="state">
+      <b>幻想还是空的</b>
+      站长还没把文件放进来，过会儿再来看看。
+    </div>
+  </div>
+
+  <section id="adminState" hidden>
+    <div class="setup-card">
+      <h3>设置资源库</h3>
+      <p>填一个 GitHub 仓库，里面放的文件会出现在所有用户的幻想里。公开仓库不用 Token；私有仓库填只读 Token。</p>
+      <form id="repoForm" novalidate>
+        <div class="alert" id="repoAlert" role="alert"></div>
+        <div class="field">
+          <label for="repoOwner">GitHub 用户名</label>
+          <input id="repoOwner" type="text" placeholder="octocat" autocomplete="off" required>
+        </div>
+        <div class="field">
+          <label for="repoName">仓库名</label>
+          <input id="repoName" type="text" placeholder="files" autocomplete="off" required>
+        </div>
+        <div class="field">
+          <label for="repoBranch">分支</label>
+          <input id="repoBranch" type="text" placeholder="main" value="main" autocomplete="off">
+        </div>
+        <div class="field">
+          <label for="repoToken">只读 Token（可选）</label>
+          <input id="repoToken" type="password" placeholder="私有仓库才需要" autocomplete="off">
+        </div>
+        <button class="btn btn-primary btn-block" type="submit" id="repoSubmit">保存并开始</button>
+      </form>
+    </div>
+  </section>
+
+  <section id="panState" hidden>
+    <div class="pan-top">
+      <span class="user-chip">
+        <span class="ava" id="repoAva">幻</span>
+        <span id="repoLabel">幻想</span>
+      </span>
+      <button class="btn btn-ghost btn-sm" id="btnAdminEdit" type="button" hidden>设置资源库</button>
+      <a class="btn btn-ghost btn-sm" href="/admin.html" id="btnAdminPage" hidden>管理</a>
+      <a class="btn btn-ghost btn-sm" id="btnUpload" target="_blank" rel="noopener" hidden>上传文件</a>
+    </div>
+
+    <div class="pan-toolbar">
+      <label class="search">
+        <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8"><circle cx="11" cy="11" r="7"/><path d="m20 20-3.5-3.5"/></svg>
+        <input id="q" type="search" placeholder="搜索当前目录" autocomplete="off">
+      </label>
+      <button class="btn btn-ghost btn-sm" id="btnRefresh" type="button">刷新</button>
+    </div>
+
+    <nav class="crumbs" id="crumbs"></nav>
+    <div class="panel" id="panel"></div>
+  </section>
+
+</main>
+
+<div class="toast" id="toast" role="status" aria-live="polite"></div>
+<script src="/app.js" defer></script>
+</body>
+</html>

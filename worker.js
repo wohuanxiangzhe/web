@@ -352,23 +352,39 @@ async function fetchReleaseAsset(env, settings, assetId) {
 
 /* ---------- 人机验证（Turnstile） ---------- */
 
-const turnstileKey = (env) => String(env.TURNSTILE_SITE_KEY || "").trim();
-const turnstileSecret = (env) => String(env.TURNSTILE_SECRET_KEY || "").trim();
-const turnstileOn = (env) => Boolean(turnstileKey(env) && turnstileSecret(env));
+// 现有 widget 的 sitekey（公开信息，写死没问题），环境变量可覆盖
+const TURNSTILE_DEFAULT_SITEKEY = "0x4AAAAAAGhRQ1sGCa0Hoeud";
+const TURNSTILE_ACTION = "signup";
+const TURNSTILE_HOSTNAMES = ["winterplum.dpdns.org", "web.2449821254.workers.dev"];
+
+const turnstileKey = (env) =>
+  String(env.TURNSTILE_SITE_KEY || TURNSTILE_DEFAULT_SITEKEY).trim();
+const turnstileSecret = (env) =>
+  String(env.TURNSTILE_SECRET || env.TURNSTILE_SECRET_KEY || "").trim();
+const turnstileOn = (env) => Boolean(turnstileSecret(env));
 
 async function verifyTurnstile(env, token, ip) {
+  const secret = turnstileSecret(env);
+  if (!secret) return false;
+  if (typeof token !== "string" || !token || token.length > 2048) return false;
+
   try {
+    const form = new URLSearchParams({ secret, response: token });
+    if (ip) form.set("remoteip", ip);
+
     const res = await fetch("https://challenges.cloudflare.com/turnstile/v0/siteverify", {
       method: "POST",
-      headers: { "Content-Type": "application/json" },
-      body: JSON.stringify({
-        secret: turnstileSecret(env),
-        response: token,
-        remoteip: ip || undefined,
-      }),
+      headers: { "Content-Type": "application/x-www-form-urlencoded" },
+      body: form,
+      signal: AbortSignal.timeout(10000),
     });
+    if (!res.ok) return false;
+
     const data = await res.json();
-    return Boolean(data && data.success);
+    if (!data.success) return false;
+    if (data.action !== TURNSTILE_ACTION) return false;
+    if (!TURNSTILE_HOSTNAMES.includes(data.hostname)) return false;
+    return true;
   } catch {
     return false;
   }

@@ -693,8 +693,10 @@
             done = new Set(r.parts || []);
             if (done.size) toast(`已传 ${done.size} 片，接着传`);
           } catch {
-            /* 没开通或查询失败就当全新上传 */
+            /* 查询失败就当全新上传 */
           }
+        } else if (pan.user) {
+          toast("断点续传未开通，需要找站长开启");
         }
 
         for (let i = 1; i <= total; i++) {
@@ -1600,8 +1602,10 @@
             done = new Set(r.parts || []);
             if (done.size) toast(`已传 ${done.size} 片，接着传`);
           } catch {
-            /* 没开通或查询失败就当全新上传 */
+            /* 查询失败就当全新上传 */
           }
+        } else if (pan.user) {
+          toast("断点续传未开通，需要找站长开启");
         }
 
         for (let i = 1; i <= total; i++) {
@@ -1768,7 +1772,7 @@
       /* 拿不到配额就按没限制处理 */
     }
     if (quota && quota.remaining <= 0) {
-      toast(`本月改名次数已用完（${quota.limit} 次），下个月 1 号重置`);
+      toast(`本月改名次数已用完（${quota.limit} 次），下个月重置，需要更多找站长`);
       return;
     }
 

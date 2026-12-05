@@ -1554,6 +1554,7 @@ async function fileSharePage(env, settings, row) {
   const isVid = /\.(mp4|webm|mov|m4v)$/i.test(name);
   const isTxt = /\.(txt|md|json|js|css|html|htm|xml|csv|log|yml|yaml|ini|conf|sh|py|ts)$/i.test(name);
   const isZip = /\.(zip|7z|rar|tar|gz|tgz|bz2|xz)$/i.test(name);
+  const isAud = /\.(mp3|wav|m4a|ogg|flac|aac|opus)$/i.test(name);
 
   let preview = "";
   if (isZip) {
@@ -1657,6 +1658,32 @@ async function fileSharePage(env, settings, row) {
         });
       } catch (e) {
         box.textContent = '读取失败：' + (e.message || '压缩包可能损坏、加密或格式不支持');
+      }
+    })();
+    </script>`;
+  } else if (isAud) {
+    preview = `<div class="audio-box">
+      <div class="ap-icon">♪</div>
+      <div class="ap-info">
+        <div class="ap-name">${escapeHtml(name)}</div>
+        <div class="ap-loading" id="apLoad">正在加载音频…</div>
+        <audio id="pvAudio" controls preload="metadata" style="display:none"></audio>
+      </div>
+    </div>
+    <script>
+    (async function(){
+      var a = document.getElementById('pvAudio');
+      var l = document.getElementById('apLoad');
+      try {
+        var res = await fetch('?raw=1');
+        if (!res.ok) throw new Error('HTTP ' + res.status);
+        var blob = await res.blob();
+        a.src = URL.createObjectURL(blob);
+        a.style.display = 'block';
+        if (l) l.style.display = 'none';
+        a.play().catch(function(){});
+      } catch (e) {
+        if (l) { l.textContent = '加载失败：' + (e.message || '网络错误'); l.className = 'ap-loading err'; }
       }
     })();
     </script>`;

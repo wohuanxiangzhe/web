@@ -2343,14 +2343,43 @@
     window.addEventListener("resize", relocateNav);
 
     if (adminNav) {
+      const switchTab = (name) => {
+        const target = adminNav.querySelector('button[data-tab="' + name + '"]');
+        if (!target) return;
+        [...adminNav.children].forEach((b) => b.classList.toggle("on", b === target));
+        document.querySelectorAll(".admin-tab").forEach((tab) => {
+          tab.hidden = tab.id !== "tab-" + name;
+        });
+      };
+
       adminNav.addEventListener("click", (e) => {
         const btn = e.target.closest("button[data-tab]");
         if (!btn) return;
-        [...adminNav.children].forEach((b) => b.classList.toggle("on", b === btn));
-        document.querySelectorAll(".admin-tab").forEach((tab) => {
-          tab.hidden = tab.id !== "tab-" + btn.dataset.tab;
-        });
+        switchTab(btn.dataset.tab);
       });
+
+      // 内容区左右滑动切换标签
+      const content = document.querySelector(".admin-content");
+      if (content) {
+        let startX = 0;
+        let startY = 0;
+        content.addEventListener("touchstart", (e) => {
+          startX = e.touches[0].clientX;
+          startY = e.touches[0].clientY;
+        }, { passive: true });
+
+        content.addEventListener("touchend", (e) => {
+          const dx = e.changedTouches[0].clientX - startX;
+          const dy = e.changedTouches[0].clientY - startY;
+          if (Math.abs(dx) < 70 || Math.abs(dx) < Math.abs(dy) * 1.6) return;
+
+          const tabs = [...adminNav.children].map((b) => b.dataset.tab);
+          const active = adminNav.querySelector("button.on");
+          const idx = tabs.indexOf(active ? active.dataset.tab : tabs[0]);
+          const next = dx < 0 ? idx + 1 : idx - 1;
+          if (next >= 0 && next < tabs.length) switchTab(tabs[next]);
+        }, { passive: true });
+      }
     }
 
     const bindBulk = (id, action) => {

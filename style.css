@@ -1486,26 +1486,34 @@ body.dark .admin-nav { background: var(--surface); border-color: var(--line); }
 body.dark .admin-nav button:hover { background: rgba(255, 255, 255, 0.06); }
 body.dark .admin-nav button.on { background: rgba(99, 102, 241, 0.2); color: #a5b4fc; }
 
-/* 手机：顶部横滑标签 */
+/* 手机：底部高斯模糊导航（KernelSU 风格） */
 @media (max-width: 860px) {
-  .pan-wrap { padding-top: 18px; }
+  .pan-wrap { padding-top: 16px; }
 
   .admin-layout {
     display: block;
   }
 
   .admin-nav {
-    position: static;
+    position: fixed;
+    left: 12px;
+    right: 12px;
+    bottom: calc(14px + env(safe-area-inset-bottom, 0px));
+    z-index: 70;
     display: flex;
     flex-direction: row;
-    gap: 4px;
-    padding: 5px;
-    margin-bottom: 14px;
-    border-radius: 14px;
-    border: 1px solid var(--line);
-    background: var(--surface);
-    box-shadow: var(--shadow-sm);
+    align-items: stretch;
+    gap: 2px;
+    padding: 6px;
+    border-radius: 24px;
+    border: 1px solid rgba(255, 255, 255, 0.55);
+    background: rgba(255, 255, 255, 0.52);
+    -webkit-backdrop-filter: blur(28px) saturate(190%);
+    backdrop-filter: blur(28px) saturate(190%);
+    box-shadow: 0 14px 40px -16px rgba(16, 16, 40, 0.45);
     overflow-x: auto;
+    overflow-y: hidden;
+    -webkit-overflow-scrolling: touch;
     scrollbar-width: none;
   }
 
@@ -1513,19 +1521,37 @@ body.dark .admin-nav button.on { background: rgba(99, 102, 241, 0.2); color: #a5
 
   .admin-nav button {
     flex: 0 0 auto;
-    flex-direction: row;
+    min-width: 58px;
+    flex-direction: column;
     align-items: center;
     justify-content: center;
-    gap: 5px;
-    padding: 8px 13px;
-    font-size: 0.78rem;
-    border-radius: 10px;
+    gap: 2px;
+    padding: 7px 9px;
+    border-radius: 18px;
+    font-size: 0.62rem;
+    line-height: 1.2;
     white-space: nowrap;
+    color: var(--ink-3);
+    background: transparent;
   }
 
-  .admin-nav button svg { width: 16px; height: 16px; }
+  .admin-nav button svg { width: 20px; height: 20px; }
 
-  .admin-content { min-width: 0; }
+  .admin-nav button.on {
+    background: rgba(0, 0, 0, 0.07);
+    color: var(--ink);
+  }
 
-  body.dark .admin-nav { background: var(--surface); border-color: var(--line); }
+  .admin-content { padding-bottom: 100px; }
+
+  body.dark .admin-nav {
+    background: rgba(22, 22, 30, 0.55);
+    border-color: rgba(255, 255, 255, 0.12);
+    box-shadow: 0 14px 40px -16px rgba(0, 0, 0, 0.8);
+  }
+
+  body.dark .admin-nav button.on {
+    background: rgba(255, 255, 255, 0.12);
+    color: var(--ink);
+  }
 }

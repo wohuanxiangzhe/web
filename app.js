@@ -825,8 +825,29 @@
   };
 
   async function renameRelease(item) {
-    const next = window.prompt("新的名字（大文件会重新上传一遍）", item.name);
+    let quota = null;
+    try {
+      quota = await api("quota");
+    } catch {
+      /* 拿不到配额就按没限制处理 */
+    }
+    if (quota && quota.remaining <= 0) {
+      toast(`本月改名次数已用完（${quota.limit} 次），下个月 1 号重置`);
+      return;
+    }
+
+    const next = window.prompt(
+      quota ? `新的名字（本月还剩 ${quota.remaining} 次改名机会）` : "新的名字",
+      item.name
+    );
     if (!next || !next.trim() || next.trim() === item.name) return;
+
+    try {
+      await api("quota", { method: "POST" });
+    } catch (err) {
+      toast(err.message || "本月改名次数已用完");
+      return;
+    }
 
     const box = $("#uploadProgress");
     box.hidden = false;
@@ -1146,6 +1167,18 @@
     });
 
     $("#btnReloadUsers").addEventListener("click", () => loadUsers());
+    $("#btnReloadQuota").addEventListener("click", () => loadQuota());
+    $("#btnQuotaDefault").addEventListener("click", async () => {
+      const n = Number($("#quotaDefault").value);
+      if (!Number.isFinite(n) || n < 0) return toast("填个 0 以上的数字");
+      try {
+        await api("admin/quota", { method: "POST", body: { scope: "default", limit: n } });
+        toast("默认配额已保存");
+        loadQuota();
+      } catch (err) {
+        toast(err.message || "保存失败");
+      }
+    });
 
     $("#repoForm").addEventListener("submit", async (e) => {
       e.preventDefault();
@@ -1189,7 +1222,7 @@
       setUserChip(user.username);
       $("#loadingState").hidden = true;
       $("#adminBody").hidden = false;
-      await Promise.all([loadStats(), loadUsers()]);
+      await Promise.all([loadStats(), loadUsers(), loadQuota()]);
     } catch {
       denyAdmin();
     }
@@ -1213,6 +1246,50 @@
       $("#repoName").value = data.repo.name;
       $("#repoBranch").value = data.repo.branch || "main";
     }
+  }
+
+  async function loadQuota() {
+    const data = await api("admin/quota");
+    $("#quotaPeriod").textContent = data.period + " · 默认 " + data.defaultLimit + " 次";
+    if (!$("#quotaDefault").value) $("#quotaDefault").value = String(data.defaultLimit);
+
+    const box = $("#quotaList");
+    box.textContent = "";
+    (data.users || []).forEach((u) => {
+      const row = document.createElement("div");
+      row.className = "user-row";
+
+      const meta = document.createElement("div");
+      meta.className = "meta";
+      const nm = document.createElement("div");
+      nm.className = "u-name";
+      nm.textContent = u.username;
+      const sub = document.createElement("div");
+      sub.className = "u-sub";
+      sub.textContent = `已用 ${u.used} / ${u.limit} 次 · 剩余 ${u.remaining}`;
+      meta.append(nm, sub);
+
+      const btn = document.createElement("button");
+      btn.className = "btn btn-ghost btn-sm";
+      btn.type = "button";
+      btn.textContent = "改额度";
+      btn.addEventListener("click", async () => {
+        const next = window.prompt(`给 ${u.username} 设置本月可改次数`, String(u.limit));
+        if (next === null) return;
+        const n = Number(next);
+        if (!Number.isFinite(n) || n < 0) return toast("填个 0 以上的数字");
+        try {
+          await api("admin/quota", { method: "POST", body: { id: u.id, limit: n } });
+          toast("已更新");
+          loadQuota();
+        } catch (err) {
+          toast(err.message || "更新失败");
+        }
+      });
+
+      row.append(meta, btn);
+      box.append(row);
+    });
   }
 
   async function loadUsers() {

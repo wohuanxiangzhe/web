@@ -1868,9 +1868,56 @@
       });
 
     if (!items.length) {
-      panel.innerHTML = q
-        ? '<div class="state"><b>没有匹配的文件</b>换个关键词试试。</div>'
-        : '<div class="state"><b>这里还是空的</b>文件放进来之后，刷新就能看到。</div>';
+      if (q) {
+        panel.innerHTML =
+          '<div class="state"><b>当前目录没有匹配</b>换个关键词，或者搜全部文件。<div class="hint"><button class="btn btn-primary btn-sm" id="btnGlobalSearch" type="button">搜索全部文件</button></div></div>';
+        const gs = $("#btnGlobalSearch");
+        if (gs) {
+          gs.addEventListener("click", async () => {
+            panel.innerHTML = '<div class="state"><b>搜索中</b>正在翻所有目录…</div>';
+            try {
+              const data = await api("search?q=" + encodeURIComponent(q));
+              const found = data.items || [];
+              if (!found.length) {
+                panel.innerHTML = '<div class="state"><b>没找到</b>换个关键词试试。</div>';
+                return;
+              }
+              panel.className = "panel";
+              panel.textContent = "";
+              const head = document.createElement("p");
+              head.className = "zip-head";
+              head.textContent = "全部目录里找到 " + found.length + " 个";
+              panel.append(head);
+              found.forEach((it) => {
+                const row = document.createElement("div");
+                row.className = "row";
+                const meta = document.createElement("div");
+                meta.className = "meta";
+                const nm = document.createElement("div");
+                nm.className = "name";
+                nm.textContent = it.name;
+                const sub = document.createElement("div");
+                sub.className = "sub";
+                sub.textContent = it.path;
+                meta.append(nm, sub);
+                const dl = document.createElement("a");
+                dl.className = "act";
+                dl.href = downloadUrl(it);
+                dl.target = "_blank";
+                dl.rel = "noopener";
+                dl.innerHTML =
+                  '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8"><path d="M12 3v12"/><path d="m7 11 5 5 5-5"/><path d="M5 21h14"/></svg>';
+                row.append(meta, dl);
+                panel.append(row);
+              });
+            } catch (err) {
+              panel.innerHTML = '<div class="state">搜索失败：' + escapeHtml(err.message) + "</div>";
+            }
+          });
+        }
+      } else {
+        panel.innerHTML = '<div class="state"><b>这里还是空的</b>文件放进来之后，刷新就能看到。</div>';
+      }
       return;
     }
 

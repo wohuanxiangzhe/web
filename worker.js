@@ -1105,6 +1105,53 @@ async function renderFolderShare(env, settings, row, dir) {
   });
 }
 
+async function listMyShares(request, env) {
+  const user = await currentUser(request, env);
+  if (!user) return json({ error: "unauthorized" }, 401);
+
+  const { results } = await env.DB.prepare(
+    `SELECT token, path, name, size, created_at, expires_at, kind, note, views
+       FROM shares WHERE user_id = ?1 ORDER BY created_at DESC LIMIT 200`
+  )
+    .bind(user.id)
+    .all();
+
+  return json({ ok: true, shares: results || [] });
+}
+
+async function deleteMyShare(request, env) {
+  const user = await currentUser(request, env);
+  if (!user) return json({ error: "unauthorized" }, 401);
+
+  const body = await request.json().catch(() => null);
+  const token = String(body?.token || "");
+  if (!token) return json({ error: "bad_token" }, 400);
+
+  const row = await env.DB.prepare(`SELECT user_id FROM shares WHERE token = ?1`).bind(token).first();
+  if (!row) return json({ error: "not_found" }, 404);
+  if (Number(row.user_id) !== Number(user.id)) return json({ error: "forbidden" }, 403);
+
+  await env.DB.prepare(`DELETE FROM shares WHERE token = ?1`).bind(token).run();
+  return json({ ok: true });
+}
+
+async function setShareNote(request, env) {
+  const user = await currentUser(request, env);
+  if (!user) return json({ error: "unauthorized" }, 401);
+
+  const body = await request.json().catch(() => null);
+  const token = String(body?.token || "");
+  const note = String(body?.note || "").slice(0, 100);
+  if (!token) return json({ error: "bad_token" }, 400);
+
+  const row = await env.DB.prepare(`SELECT user_id FROM shares WHERE token = ?1`).bind(token).first();
+  if (!row) return json({ error: "not_found" }, 404);
+  if (Number(row.user_id) !== Number(user.id)) return json({ error: "forbidden" }, 403);
+
+  await env.DB.prepare(`UPDATE shares SET note = ?1 WHERE token = ?2`).bind(note, token).run();
+  return json({ ok: true, note });
+}
+
 async function getShare(token, rest, request, env) {
   const row = await env.DB.prepare(
     `SELECT token, path, name, expires_at, kind, asset_id FROM shares WHERE token = ?1`
@@ -1115,6 +1162,14 @@ async function getShare(token, rest, request, env) {
   if (!row) return json({ error: "not_found", message: "链接不存在" }, 404);
   if (row.expires_at && row.expires_at < new Date().toISOString()) {
     return json({ error: "expired", message: "这个链接过期了" }, 410);
+  }
+
+  try {
+    await env.DB.prepare(`UPDATE shares SET views = COALESCE(views, 0) + 1 WHERE token = ?1`)
+      .bind(token)
+      .run();
+  } catch {
+    /* 计数失败不影响下载 */
   }
 
   const settings = await getSettings(env);
@@ -1447,6 +1502,9 @@ const ROUTES = {
   "POST rename": renameItem,
   "POST delete": deleteFile,
   "POST share": createShare,
+  "GET shares": listMyShares,
+  "POST share/delete": deleteMyShare,
+  "POST share/note": setShareNote,
   "GET raw": proxyRaw,
   "GET preview": previewFile,
   "GET quota": myQuota,
@@ -1511,15 +1569,6 @@ async function handleApi(request, env) {
     if (ipBan) {
       const who = await currentUser(request, env);
       if (!isAdmin(who)) return json({ error: "banned", message: "该 IP 已被封禁" }, 403);
-    }
-  }
-
-  if (path.startsWith("share/")) {
-    if (!env.DB) return json({ error: "no_db" }, 503);
-    try {
-      return await getShare(path.slice(6), request, env);
-    } catch (err) {
-      return json({ error: "server_error", message: String(err) }, 500);
     }
   }
 

@@ -383,6 +383,7 @@
   }
 
   const pan = {
+    view: localStorage.getItem("pan.view") || "list",
     user: null,
     admin: false,
     repo: null,
@@ -401,6 +402,17 @@
     });
 
     $("#btnRefresh").addEventListener("click", () => loadFiles(pan.path));
+
+    const viewBtn = $("#btnView");
+    if (viewBtn) {
+      viewBtn.textContent = pan.view === "grid" ? "列表" : "网格";
+      viewBtn.addEventListener("click", () => {
+        pan.view = pan.view === "grid" ? "list" : "grid";
+        localStorage.setItem("pan.view", pan.view);
+        viewBtn.textContent = pan.view === "grid" ? "列表" : "网格";
+        renderFiles();
+      });
+    }
     const sortSel = $("#sortSel");
     if (sortSel) sortSel.addEventListener("change", () => renderFiles());
     $("#btnMkdir").addEventListener("click", makeFolder);
@@ -1208,6 +1220,16 @@
       prefs.set({ hideReleaseRenameWarn: !chk.checked });
       toast(chk.checked ? "已开启提示" : "已关闭提示");
     });
+
+    const dark = $("#prefDark");
+    if (dark) {
+      dark.checked = localStorage.getItem("pan.dark") === "1";
+      dark.addEventListener("change", () => {
+        document.body.classList.toggle("dark", dark.checked);
+        localStorage.setItem("pan.dark", dark.checked ? "1" : "0");
+        toast(dark.checked ? "深色模式" : "浅色模式");
+      });
+    }
   }
 
   async function openShares() {
@@ -1711,7 +1733,44 @@
     }
 
     panel.textContent = "";
-    items.forEach((it) => panel.append(fileRow(it)));
+    panel.className = pan.view === "grid" ? "panel grid-view" : "panel";
+    items.forEach((it) => {
+      panel.append(pan.view === "grid" ? gridCell(it) : fileRow(it));
+    });
+  }
+
+  function gridCell(item) {
+    const cell = document.createElement("div");
+    cell.className = "cell";
+
+    if (item.type === "dir") {
+      const ph = document.createElement("div");
+      ph.className = "cell-ph dir";
+      ph.textContent = "DIR";
+      cell.append(ph);
+    } else if (IMG_RE.test(item.name) && item.kind !== "multipart") {
+      const img = document.createElement("img");
+      img.src = inlineUrl(item);
+      img.loading = "lazy";
+      img.alt = item.name;
+      cell.append(img);
+    } else {
+      const ph = document.createElement("div");
+      ph.className = "cell-ph";
+      ph.textContent = (item.name.split(".").pop() || "FILE").slice(0, 4).toUpperCase();
+      cell.append(ph);
+    }
+
+    const nm = document.createElement("span");
+    nm.className = "cell-name";
+    nm.textContent = item.name;
+    cell.append(nm);
+
+    cell.addEventListener("click", () => {
+      if (item.type === "dir") loadFiles(item.path);
+      else openPreview(item);
+    });
+    return cell;
   }
 
   function fileRow(item) {
@@ -2279,6 +2338,7 @@
   /* ---------- 启动 ---------- */
 
   document.addEventListener("DOMContentLoaded", () => {
+    if (localStorage.getItem("pan.dark") === "1") document.body.classList.add("dark");
     initNav();
     if (page === "home") initHome();
     if (page === "auth") initAuth();

@@ -667,6 +667,100 @@
     });
   }
 
+  async function openShares() {
+    const modal = $("#sharesModal");
+    const box = $("#sharesList");
+    modal.hidden = false;
+    box.textContent = "加载中…";
+
+    try {
+      const data = await api("shares");
+      const list = data.shares || [];
+      $("#sharesCount").textContent = `共 ${list.length} 条分享`;
+      box.textContent = "";
+
+      if (!list.length) {
+        box.innerHTML = '<div class="state" style="padding:30px 10px"><b>还没有分享</b>点文件的分享按钮生成一条。</div>';
+        return;
+      }
+
+      list.forEach((sh) => {
+        const item = document.createElement("div");
+        item.className = "share-item";
+
+        const top = document.createElement("div");
+        top.className = "si-top";
+        const nm = document.createElement("div");
+        nm.className = "si-name";
+        nm.textContent = sh.name || "未命名";
+        top.append(nm);
+
+        const meta = document.createElement("div");
+        meta.className = "si-meta";
+        const exp = sh.expires_at ? new Date(sh.expires_at).toLocaleDateString("zh-CN") : "永久";
+        meta.textContent = `${sh.kind === "folder" ? "文件夹" : "文件"} · 访问 ${sh.views || 0} 次 · 到期 ${exp}`;
+
+        const note = document.createElement("div");
+        note.className = "si-note";
+        note.textContent = sh.note ? "备注：" + sh.note : "（没有备注）";
+
+        const acts = document.createElement("div");
+        acts.className = "si-acts";
+
+        const copy = document.createElement("button");
+        copy.className = "btn btn-ghost";
+        copy.type = "button";
+        copy.textContent = "复制链接";
+        copy.addEventListener("click", async () => {
+          const link = location.origin + "/s/" + sh.token;
+          try {
+            await navigator.clipboard.writeText(link);
+            toast("链接已复制");
+          } catch {
+            window.prompt("分享链接：", link);
+          }
+        });
+
+        const edit = document.createElement("button");
+        edit.className = "btn btn-ghost";
+        edit.type = "button";
+        edit.textContent = "改备注";
+        edit.addEventListener("click", async () => {
+          const next = window.prompt("备注（最多 100 字）", sh.note || "");
+          if (next === null) return;
+          try {
+            await api("share/note", { method: "POST", body: { token: sh.token, note: next } });
+            toast("备注已保存");
+            openShares();
+          } catch (err) {
+            toast(err.message || "保存失败");
+          }
+        });
+
+        const del = document.createElement("button");
+        del.className = "btn btn-ghost";
+        del.type = "button";
+        del.textContent = "删除";
+        del.addEventListener("click", async () => {
+          if (!window.confirm("删除这条分享？链接会立刻失效。")) return;
+          try {
+            await api("share/delete", { method: "POST", body: { token: sh.token } });
+            toast("已删除");
+            openShares();
+          } catch (err) {
+            toast(err.message || "删除失败");
+          }
+        });
+
+        acts.append(copy, edit, del);
+        item.append(top, meta, note, acts);
+        box.append(item);
+      });
+    } catch (err) {
+      box.textContent = err.message || "读取失败";
+    }
+  }
+
   function initModals() {
     const pv = $("#previewModal");
     const sh = $("#shareModal");
@@ -676,6 +770,11 @@
     pv.addEventListener("click", (e) => { if (e.target === pv) { pv.hidden = true; $("#pvBody").textContent = ""; } });
 
     $("#shareCancel").addEventListener("click", () => { sh.hidden = true; });
+
+    const sm = $("#sharesModal");
+    $("#btnShares").addEventListener("click", openShares);
+    $("#sharesClose").addEventListener("click", () => { sm.hidden = true; });
+    sm.addEventListener("click", (e) => { if (e.target === sm) sm.hidden = true; });
     sh.addEventListener("click", (e) => { if (e.target === sh) sh.hidden = true; });
 
     $("#shareOpts").addEventListener("click", (e) => {

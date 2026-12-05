@@ -104,6 +104,7 @@
         <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8"><circle cx="11" cy="11" r="7"/><path d="m20 20-3.5-3.5"/></svg>
         <input id="q" type="search" placeholder="搜索当前目录" autocomplete="off">
       </label>
+      <button class="btn btn-ghost btn-sm" id="btnView" type="button">网格</button>
       <select class="sort-sel" id="sortSel" aria-label="排序">
         <option value="name">名称</option>
         <option value="size">大小</option>
@@ -187,6 +188,10 @@
       <span>大文件改名时弹出提示</span>
     </label>
     <p class="modal-sub" style="margin:10px 0 0">关掉之后，点 Releases 文件的改名按钮不会有任何反应。</p>
+    <label class="pref-row" style="margin-top:10px">
+      <input type="checkbox" id="prefDark">
+      <span>深色模式</span>
+    </label>
   </div>
 </div>
 

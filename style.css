@@ -1924,7 +1924,7 @@ body.dark .qs-result { background: #0d2b33; border-color: #155e6b; }
 
 /* ---------- 聊天室 ---------- */
 
-.chat-wrap { max-width: 720px; padding-top: 24px; }
+.chat-wrap { max-width: 720px; padding-top: 28px; }
 
 .chat-head {
   display: flex;
@@ -2004,7 +2004,7 @@ body.dark .qs-result { background: #0d2b33; border-color: #155e6b; }
 
 /* ---------- 博客 ---------- */
 
-.blog-wrap { max-width: 760px; padding-top: 24px; }
+.blog-wrap { max-width: 760px; padding-top: 28px; }
 
 .blog-head {
   display: flex;
@@ -2099,3 +2099,6 @@ body.dark .qs-tip {
 .msg-recall:hover { color: var(--danger); }
 
 body.dark .msg:not(.mine) .msg-text { background: #1c1c2a; }
+
+.post-acts { display: flex; gap: 6px; margin-top: 10px; }
+.post-acts .btn { padding: 5px 11px; font-size: 0.74rem; }

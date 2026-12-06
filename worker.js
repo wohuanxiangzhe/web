@@ -1878,6 +1878,36 @@ async function chatSend(request, env) {
   return json({ error: "write_failed", message: "发送失败，重试一下" }, 502);
 }
 
+async function chatDelete(request, env) {
+  const user = await currentUser(request, env);
+  if (!user) return json({ error: "unauthorized", message: "请先登录" }, 401);
+
+  const body = await request.json().catch(() => null);
+  const id = Number(body?.id);
+  if (!id) return json({ error: "bad_id" }, 400);
+
+  const settings = await getSettings(env);
+  if (!settings.owner) return json({ error: "no_repo" }, 400);
+
+  try {
+    const { items, sha } = await readChatFile(env, settings);
+    const target = items.find((m) => Number(m.id) === id);
+    if (!target) return json({ error: "not_found", message: "消息不存在" }, 404);
+
+    const mine = target.username === user.username;
+    if (!mine && !isAdmin(user)) {
+      return json({ error: "forbidden", message: "只能撤回自己的消息" }, 403);
+    }
+
+    const next = items.filter((m) => Number(m.id) !== id);
+    const put = await writeChatFile(env, settings, next, sha);
+    if (!put.ok) return json({ error: "write_failed" }, 502);
+    return json({ ok: true });
+  } catch {
+    return json({ error: "delete_failed" }, 502);
+  }
+}
+
 /* ---------- 博客 ---------- */
 
 async function postList(request, env) {
@@ -3206,6 +3236,7 @@ const ROUTES = {
   "GET search": searchFiles,
   "GET chat": chatList,
   "POST chat": chatSend,
+  "POST chat/delete": chatDelete,
   "GET posts": postList,
   "GET post": postGet,
   "POST post": postSave,

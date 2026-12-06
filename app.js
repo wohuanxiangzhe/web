@@ -575,6 +575,14 @@
     $("#btnMkdir").addEventListener("click", makeFolder);
     $("#bulkShare").addEventListener("click", bulkShare);
     $("#bulkDelete").addEventListener("click", bulkDelete);
+
+    const bulkMoveBtn = $("#bulkMove");
+    if (bulkMoveBtn) {
+      bulkMoveBtn.addEventListener("click", async () => {
+        if (!pan.selected.size) return;
+        await openMove(Array.from(pan.selected), true);
+      });
+    }
     $("#bulkClear").addEventListener("click", () => {
       selected.clear();
       updateBulkBar();
@@ -2059,19 +2067,32 @@
   }
 
   async function doMove(toDir) {
-    const item = moveItemTarget;
-    if (!item) return;
-    try {
-      await api("move", {
-        method: "POST",
-        body: { path: item.path, type: item.type, kind: item.kind || "repo", toDir },
-      });
-      $("#moveModal").hidden = true;
-      toast("已移动");
-      loadFiles(pan.path);
-    } catch (err) {
-      toast(err.message || "移动失败");
+    const raw = moveItemTarget;
+    if (!raw) return;
+
+    const items = Array.isArray(raw) ? raw : [raw];
+    let ok = 0;
+    let lastErr = "";
+
+    for (const item of items) {
+      try {
+        await api("move", {
+          method: "POST",
+          body: { path: item.path, type: item.type, kind: item.kind || "repo", toDir },
+        });
+        ok++;
+      } catch (err) {
+        lastErr = err.message || "移动失败";
+      }
     }
+
+    $("#moveModal").hidden = true;
+    if (items.length > 1) {
+      toast(ok === items.length ? "已移动 " + ok + " 个" : "移动了 " + ok + " / " + items.length + (lastErr ? "：" + lastErr : ""));
+    } else {
+      toast(ok ? "已移动" : lastErr || "移动失败");
+    }
+    loadFiles(pan.path);
   }
 
   async function renameItem(item) {
@@ -3118,7 +3139,7 @@
     const input = $("#chatInput");
     const send = $("#chatSend");
 
-    function append(item) {
+    function append(item, atTop) {
       const key = String(item.id);
       if (rendered.has(key)) return;
       rendered.add(key);
@@ -3235,7 +3256,9 @@
 
       body.append(top, text);
       row.append(ava, body);
-      list.append(row);
+
+      if (atTop && list.firstChild) list.insertBefore(row, list.firstChild);
+      else list.append(row);
     }
 
     async function poll() {
@@ -3252,7 +3275,12 @@
           lastId = data.lastId || lastId;
           if (nearBottom) list.scrollTop = list.scrollHeight;
         }
-        $("#chatStatus").textContent = "在线 · 每 3 秒刷新";
+        try {
+          const o = await api("chat/online");
+          $("#chatOnline").textContent = (o.online || 0) + " 人在线";
+        } catch {
+          /* 忽略 */
+        }
       } catch (err) {
         $("#chatStatus").textContent = "连接失败：" + (err.message || "");
       }
@@ -3285,6 +3313,107 @@
     input.addEventListener("keydown", (e) => {
       if (e.key === "Enter") sendMsg();
     });
+
+    // 加载更早
+    const moreBtn = $("#chatMore");
+    if (moreBtn) {
+      moreBtn.addEventListener("click", async () => {
+        const first = list.querySelector(".msg");
+        const firstId = first ? Number(first.dataset.id) : 0;
+        if (!firstId) return;
+        try {
+          const data = await api("chat?before=" + firstId);
+          const older = data.items || [];
+          if (!older.length) {
+            moreBtn.hidden = true;
+            return;
+          }
+          const prevHeight = list.scrollHeight;
+          older.reverse().forEach((m) => append(m, true));
+          list.scrollTop = list.scrollHeight - prevHeight;
+          if (!data.hasMore) moreBtn.hidden = true;
+        } catch (err) {
+          toast(err.message || "加载失败");
+        }
+      });
+    }
+
+    // 搜索
+    const searchBtn = $("#btnChatSearch");
+    const searchBar = $("#chatSearchBar");
+    const searchInput = $("#chatSearchInput");
+    if (searchBtn && searchBar) {
+      searchBtn.addEventListener("click", () => {
+        searchBar.hidden = !searchBar.hidden;
+        if (!searchBar.hidden) searchInput.focus();
+      });
+      $("#chatSearchClose").addEventListener("click", () => {
+        searchBar.hidden = true;
+        searchInput.value = "";
+      });
+      searchInput.addEventListener("keydown", async (e) => {
+        if (e.key !== "Enter") return;
+        const q = searchInput.value.trim();
+        if (!q) return;
+        try {
+          const data = await api("chat?q=" + encodeURIComponent(q));
+          const hits = data.items || [];
+          list.textContent = "";
+          rendered.clear();
+          if (!hits.length) {
+            const empty = document.createElement("div");
+            empty.className = "chat-empty";
+            empty.textContent = "没找到包含「" + q + "」的消息";
+            list.append(empty);
+            return;
+          }
+          hits.slice().reverse().forEach((m) => append(m));
+          toast("找到 " + hits.length + " 条");
+        } catch (err) {
+          toast(err.message || "搜索失败");
+        }
+      });
+    }
+
+    // @ 提醒
+    const atPanel = $("#atPanel");
+    let atUsers = [];
+    if (atPanel) {
+      input.addEventListener("input", () => {
+        const val = input.value;
+        const atIdx = val.lastIndexOf("@");
+        if (atIdx < 0 || atIdx < val.length - 12) {
+          atPanel.hidden = true;
+          return;
+        }
+        const kw = val.slice(atIdx + 1).toLowerCase();
+        if (kw.includes(" ")) {
+          atPanel.hidden = true;
+          return;
+        }
+        if (!atUsers.length) {
+          api("chat/users").then((d) => { atUsers = d.users || []; }).catch(() => {});
+        }
+        const matches = atUsers.filter((u) => u.toLowerCase().includes(kw)).slice(0, 8);
+        if (!matches.length) {
+          atPanel.hidden = true;
+          return;
+        }
+        atPanel.textContent = "";
+        matches.forEach((u) => {
+          const b = document.createElement("button");
+          b.type = "button";
+          b.textContent = "@" + u;
+          b.addEventListener("click", () => {
+            input.value = val.slice(0, atIdx) + "@" + u + " ";
+            atPanel.hidden = true;
+            input.focus();
+          });
+          atPanel.append(b);
+        });
+        atPanel.hidden = false;
+      });
+    }
 
     // 发网盘文件
     const fileBtn = $("#btnFile");
@@ -3752,6 +3881,75 @@
 
   /* ---------- 博客 ---------- */
 
+  function simpleMarkdown(text) {
+    const esc = (t) =>
+      String(t).replace(/&/g, "&amp;").replace(/</g, "&lt;").replace(/>/g, "&gt;");
+
+    const lines = String(text || "").split("\n");
+    let html = "";
+    let inList = false;
+    let inCode = false;
+
+    for (const raw of lines) {
+      const line = raw;
+
+      if (/^```/.test(line.trim())) {
+        if (inCode) {
+          html += "</code></pre>";
+          inCode = false;
+        } else {
+          html += "<pre><code>";
+          inCode = true;
+        }
+        continue;
+      }
+      if (inCode) {
+        html += esc(line) + "\n";
+        continue;
+      }
+
+      const h = line.match(/^(#{1,4})\s+(.*)$/);
+      if (h) {
+        if (inList) { html += "</ul>"; inList = false; }
+        const lvl = h[1].length;
+        html += "<h" + (lvl + 1) + ">" + inline(h[2]) + "</h" + (lvl + 1) + ">";
+        continue;
+      }
+
+      const li = line.match(/^\s*[-*]\s+(.*)$/);
+      if (li) {
+        if (!inList) { html += "<ul>"; inList = true; }
+        html += "<li>" + inline(li[1]) + "</li>";
+        continue;
+      }
+
+      if (inList) { html += "</ul>"; inList = false; }
+
+      if (!line.trim()) {
+        html += "";
+        continue;
+      }
+
+      html += "<p>" + inline(line) + "</p>";
+    }
+
+    if (inList) html += "</ul>";
+    if (inCode) html += "</code></pre>";
+
+    return html;
+  }
+
+  function inline(t) {
+    let s = String(t)
+      .replace(/&/g, "&amp;")
+      .replace(/</g, "&lt;")
+      .replace(/>/g, "&gt;");
+    s = s.replace(/\*\*(.+?)\*\*/g, "<strong>$1</strong>");
+    s = s.replace(/`([^`]+)`/g, "<code>$1</code>");
+    s = s.replace(/\[([^\]]+)\]\((https?:[^)]+)\)/g, '<a href="$2" target="_blank" rel="noopener">$1</a>');
+    return s;
+  }
+
   function initBlog() {
     if (!$("#blogListBox")) return;
 
@@ -3846,15 +4044,7 @@
         $("#postMeta").textContent =
           (p.author || "站长") + " · " + new Date(p.created_at).toLocaleString("zh-CN");
         const body = $("#postBody");
-        body.textContent = "";
-        String(p.content || "")
-          .split(/\n{2,}/)
-          .forEach((para) => {
-            if (!para.trim()) return;
-            const el = document.createElement("p");
-            el.textContent = para.trim();
-            body.append(el);
-          });
+        body.innerHTML = simpleMarkdown(p.content);
       } catch (err) {
         toast(err.message || "读取失败");
       }

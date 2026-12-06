@@ -36,8 +36,18 @@
   <section id="chatBody" hidden>
     <div class="chat-head">
       <h2>聊天室</h2>
-      <span class="chat-status" id="chatStatus">连接中…</span>
+      <div class="chat-head-right">
+        <span class="chat-online" id="chatOnline">—</span>
+        <button class="btn btn-ghost btn-sm" id="btnChatSearch" type="button">搜索</button>
+      </div>
     </div>
+
+    <div class="chat-searchbar" id="chatSearchBar" hidden>
+      <input type="text" id="chatSearchInput" placeholder="搜历史消息，回车确认" autocomplete="off">
+      <button class="btn btn-ghost btn-sm" id="chatSearchClose" type="button">关闭</button>
+    </div>
+
+    <button class="chat-more" id="chatMore" type="button" hidden>加载更早的消息</button>
 
     <div class="chat-list" id="chatList"></div>
 
@@ -79,6 +89,8 @@
     <div class="cp-body" id="cpBody"></div>
   </div>
 </div>
+
+<div class="at-panel" id="atPanel" hidden></div>
 
 <div class="toast" id="toast" role="status" aria-live="polite"></div>
 <script src="/app.js" defer></script>

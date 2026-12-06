@@ -1375,9 +1375,11 @@ async function deleteFile(request, env) {
   if (!user) return json({ error: "unauthorized" }, 401);
 
   const settings = await getSettings(env);
+  const body = await request.json().catch(() => null);
+  const r = repoFor(settings, body?.repo === "backup");
+
   if (!r.owner || !r.token) return json({ error: "no_write" }, 400);
 
-  const body = await request.json().catch(() => null);
   const name = safeName(body?.name || "");
   if (!name) return json({ error: "bad_name" }, 400);
 
@@ -1385,9 +1387,9 @@ async function deleteFile(request, env) {
     const parts = Number(body?.parts) || 0;
     const base = `${userDir(user)}/${name}`;
     for (let i = 1; i <= parts; i++) {
-      await deletePath(env, settings, `${base}.hxp${String(i).padStart(3, "0")}`, `delete part ${i} ${name}`);
+      await deletePath(env, { ...settings, ...r }, `${base}.hxp${String(i).padStart(3, "0")}`, `delete part ${i} ${name}`);
     }
-    await deletePath(env, settings, `${base}.hxm.json`, `delete manifest ${name}`);
+    await deletePath(env, { ...settings, ...r }, `${base}.hxm.json`, `delete manifest ${name}`);
     return json({ ok: true });
   }
 
@@ -1404,7 +1406,6 @@ async function deleteFile(request, env) {
     return json({ ok: true });
   }
 
-  const r = repoFor(settings, body?.repo === "backup");
   const path = `${userDir(user)}/${name}`;
   const branch = r.branch;
 
@@ -2245,13 +2246,13 @@ async function proxyRaw(request, env) {
   if (!user) return json({ error: "unauthorized" }, 401);
 
   const settings = await getSettings(env);
+  const url = new URL(request.url);
+  const r = repoFor(settings, url.searchParams.get("repo") === "backup");
   if (!r.owner) return json({ error: "no_repo" }, 400);
 
-  const url = new URL(request.url);
   const rel = safeRelPath(url.searchParams.get("path") || "");
   if (!rel) return json({ error: "bad_path" }, 400);
 
-  const r = repoFor(settings, url.searchParams.get("repo") === "backup");
   const path = `${userDir(user)}/${rel}`;
   const inline = url.searchParams.get("inline") === "1";
 
@@ -2398,6 +2399,7 @@ async function getAsset(request, env) {
   if (!user) return json({ error: "unauthorized" }, 401);
 
   const settings = await getSettings(env);
+  const r = repoFor(settings, false);
   if (!r.owner) return json({ error: "no_repo" }, 400);
 
   const url = new URL(request.url);

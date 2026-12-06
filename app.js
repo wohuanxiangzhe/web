@@ -3186,6 +3186,11 @@
           dl.target = "_blank";
           dl.rel = "noopener";
           text.append(icon, nm, sz, dl);
+          text.addEventListener("click", (e) => {
+            if (e.target === dl) return;
+            previewChatFile(f);
+          });
+          text.style.cursor = "pointer";
         }
       }
 
@@ -3336,6 +3341,103 @@
       }
     }
 
+    function chatRawUrl(f) {
+      return (
+        "/api/raw?path=" + encodeURIComponent(f.path) +
+        (f.kind === "backup" ? "&repo=backup" : "") +
+        "&inline=1"
+      );
+    }
+
+    async function previewChatFile(f) {
+      const modal = $("#chatPreview");
+      const title = $("#cpTitle");
+      const body = $("#cpBody");
+      if (!modal || !body) return;
+
+      modal.hidden = false;
+      title.textContent = f.name;
+      body.textContent = "加载中…";
+
+      const ext = (f.name.split(".").pop() || "").toLowerCase();
+      const url = chatRawUrl(f);
+
+      if (/^(png|jpe?g|gif|webp|svg|bmp|avif)$/.test(ext)) {
+        body.textContent = "";
+        const img = document.createElement("img");
+        img.className = "cp-img";
+        img.src = url;
+        img.alt = f.name;
+        body.append(img);
+      } else if (/^(mp4|webm|mov|m4v)$/.test(ext)) {
+        body.textContent = "";
+        const vd = document.createElement("video");
+        vd.className = "cp-video";
+        vd.src = url;
+        vd.controls = true;
+        vd.playsInline = true;
+        body.append(vd);
+      } else if (/^(mp3|wav|m4a|ogg|flac|aac|opus)$/.test(ext)) {
+        body.textContent = "";
+        const au = document.createElement("audio");
+        au.controls = true;
+        au.src = url;
+        body.append(au);
+      } else if (/^(zip|7z|rar|tar|gz|tgz|bz2|xz)$/.test(ext)) {
+        body.textContent = "正在解析压缩包…";
+        try {
+          const Archive = await loadLibArchive();
+          const res = await fetch(url);
+          if (!res.ok) throw new Error("HTTP " + res.status);
+          const blob = await res.blob();
+          const archive = await Archive.open(new File([blob], f.name));
+          const entries = await archive.getFilesArray();
+          const files = (entries || []).filter((e) => e && e.file);
+
+          body.textContent = "";
+          const head = document.createElement("p");
+          head.className = "zip-head";
+          head.textContent = "共 " + files.length + " 个文件";
+          body.append(head);
+
+          files.slice(0, 100).forEach((entry) => {
+            const row = document.createElement("div");
+            row.className = "zip-row";
+            const nm = document.createElement("span");
+            nm.className = "zip-name";
+            nm.textContent = (entry.path || "") + (entry.file.name || "");
+            row.append(nm);
+            body.append(row);
+          });
+        } catch (err) {
+          body.textContent = "解析失败：" + (err.message || "压缩包可能损坏或加密");
+        }
+      } else if (/^(txt|md|json|js|css|html|csv|log|xml|yml|yaml)$/.test(ext)) {
+        body.textContent = "加载中…";
+        try {
+          const res = await fetch(url);
+          if (!res.ok) throw new Error("HTTP " + res.status);
+          let txt = await res.text();
+          if (txt.length > 100000) txt = txt.slice(0, 100000) + "\n\n…（只显示前 100KB）";
+          body.textContent = "";
+          const pre = document.createElement("pre");
+          pre.className = "cp-text";
+          pre.textContent = txt;
+          body.append(pre);
+        } catch (err) {
+          body.textContent = "读取失败：" + (err.message || "");
+        }
+      } else {
+        body.textContent = "这个类型没法在线预览，点下面的下载按钮。";
+        const dl = document.createElement("a");
+        dl.className = "btn btn-primary";
+        dl.textContent = "下载";
+        dl.href = url.replace("&inline=1", "&dl=1");
+        dl.style.marginTop = "12px";
+        body.append(document.createElement("br"), dl);
+      }
+    }
+
     async function sendFileMessage(it) {
       const payload = "[file]" + JSON.stringify({
         name: it.name,
@@ -3354,6 +3456,17 @@
       } catch (err) {
         toast(err.message || "发送失败");
       }
+    }
+
+    const cpModal = $("#chatPreview");
+    if (cpModal) {
+      const closeCp = () => {
+        cpModal.hidden = true;
+        const b = $("#cpBody");
+        if (b) b.textContent = "";
+      };
+      $("#cpClose").addEventListener("click", closeCp);
+      cpModal.addEventListener("click", (e) => { if (e.target === cpModal) closeCp(); });
     }
 
     if (fileBtn && fileModal) {

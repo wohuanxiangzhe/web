@@ -41,13 +41,26 @@
 
     <div class="chat-list" id="chatList"></div>
 
+    <div class="emoji-panel" id="emojiPanel" hidden></div>
+
     <div class="chat-input">
+      <button class="chat-tool" id="btnEmoji" type="button" title="表情">☺</button>
+      <button class="chat-tool" id="btnFile" type="button" title="发网盘文件">📎</button>
       <input type="text" id="chatInput" maxlength="500" placeholder="说点什么…" autocomplete="off">
       <button class="btn btn-primary" id="chatSend" type="button">发送</button>
     </div>
   </section>
 
 </main>
+
+<div class="modal" id="chatFileModal" hidden>
+  <div class="modal-box" style="width:min(520px,100%);max-height:80vh;overflow:auto">
+    <button class="modal-close" id="cfClose" type="button" aria-label="关闭">×</button>
+    <h3>选一个网盘文件发出去</h3>
+    <p class="modal-sub" id="cfSub">—</p>
+    <div id="cfList"></div>
+  </div>
+</div>
 
 <div class="toast" id="toast" role="status" aria-live="polite"></div>
 <script src="/app.js" defer></script>

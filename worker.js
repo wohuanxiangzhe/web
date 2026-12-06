@@ -928,8 +928,6 @@ async function moveFile(env, settings, from, to) {
   if (!raw.ok) return false;
 
   const buf = await raw.arrayBuffer();
-  if (!buf.byteLength) return false;
-
   const bytes = new Uint8Array(buf);
   let binary = "";
   const chunk = 0x8000;

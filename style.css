@@ -2398,3 +2398,26 @@ body.dark .cp-text { background: #0f0f18; }
   display: flex;
   justify-content: flex-end;
 }
+
+/* 聊天室拖拽 */
+#chatBody.dragging {
+  outline: 2px dashed var(--brand);
+  outline-offset: 6px;
+  border-radius: 18px;
+}
+
+#chatBody.dragging::after {
+  content: "松手就发出去";
+  position: fixed;
+  left: 50%;
+  top: 50%;
+  transform: translate(-50%, -50%);
+  padding: 14px 26px;
+  border-radius: 14px;
+  background: rgba(8, 145, 178, 0.92);
+  color: #fff;
+  font-size: 0.9rem;
+  font-weight: 600;
+  z-index: 90;
+  pointer-events: none;
+}

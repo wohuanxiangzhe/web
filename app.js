@@ -3250,38 +3250,61 @@
     const fileModal = $("#chatFileModal");
     const fileList = $("#cfList");
 
-    async function openFilePicker() {
+    async function openFilePicker(path) {
+      const cur = path || "";
       fileModal.hidden = false;
       fileList.textContent = "加载中…";
+
       try {
-        const data = await api("files?path=");
-        const items = (data.items || []).filter((it) => it.type === "file").slice(0, 60);
+        const data = await api("files?path=" + encodeURIComponent(cur));
+        const items = data.items || [];
         fileList.textContent = "";
-        $("#cfSub").textContent = items.length ? "共 " + items.length + " 个文件" : "网盘里没有文件";
+
+        if (cur) {
+          const back = document.createElement("div");
+          back.className = "move-item";
+          back.textContent = "← 返回上级";
+          back.addEventListener("click", () => {
+            const parts = cur.split("/");
+            parts.pop();
+            openFilePicker(parts.join("/"));
+          });
+          fileList.append(back);
+        }
 
         if (!items.length) {
           const empty = document.createElement("div");
           empty.className = "state";
           empty.style.padding = "26px 10px";
-          empty.textContent = "先往网盘里传点东西";
+          empty.textContent = cur ? "这个文件夹是空的" : "网盘根目录是空的";
           fileList.append(empty);
           return;
         }
 
+        $("#cfSub").textContent = cur ? cur : "根目录";
+
         items.forEach((it) => {
           const row = document.createElement("div");
           row.className = "move-item";
+
           const nm = document.createElement("span");
           nm.style.flex = "1";
-          nm.textContent = it.name;
+          nm.textContent = (it.type === "dir" ? "📁 " : "") + it.name;
+
           const sz = document.createElement("span");
           sz.style.cssText = "font-size:.72rem;color:var(--ink-3)";
-          sz.textContent = humanSize(it.size);
+          sz.textContent = it.type === "dir" ? "文件夹" : humanSize(it.size);
+
           row.append(nm, sz);
-          row.addEventListener("click", async () => {
-            fileModal.hidden = true;
-            await sendFileMessage(it);
-          });
+
+          if (it.type === "dir") {
+            row.addEventListener("click", () => openFilePicker(it.path));
+          } else {
+            row.addEventListener("click", async () => {
+              fileModal.hidden = true;
+              await sendFileMessage(it);
+            });
+          }
           fileList.append(row);
         });
       } catch (err) {
@@ -3310,7 +3333,7 @@
     }
 
     if (fileBtn && fileModal) {
-      fileBtn.addEventListener("click", openFilePicker);
+      fileBtn.addEventListener("click", () => openFilePicker(""));
       $("#cfClose").addEventListener("click", () => { fileModal.hidden = true; });
       fileModal.addEventListener("click", (e) => { if (e.target === fileModal) fileModal.hidden = true; });
     }

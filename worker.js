@@ -603,13 +603,33 @@ async function me(request, env) {
   const extra = await env.DB.prepare(`SELECT resume_enabled, qq FROM users WHERE id = ?1`)
     .bind(user.id)
     .first();
+
+  let hasAvatar = false;
+  try {
+    const settings = await getSettings(env);
+    if (settings.owner) {
+      const dir = await fetch(
+        githubContentsUrl(settings.owner, settings.name, settings.branch, "_avatars"),
+        { headers: githubHeaders(settings.token) }
+      );
+      if (dir.ok) {
+        const list = await dir.json();
+        hasAvatar = (Array.isArray(list) ? list : []).some((f) => f.name.startsWith(`u_${user.id}.`));
+      }
+    }
+  } catch {
+    /* 读不到就当没有 */
+  }
+
   return json({
     user: {
+      id: user.id,
       username: user.username,
       admin: isAdmin(user),
       role: user.role,
       resume: Number(extra?.resume_enabled) === 1,
       qq: extra?.qq || "",
+      avatar: hasAvatar,
     },
   });
 }
@@ -701,7 +721,8 @@ async function listFiles(request, env) {
           it &&
           (it.type === "file" || it.type === "dir") &&
           it.name !== ".gitkeep" &&
-          it.name !== TRASH_DIR
+          it.name !== TRASH_DIR &&
+          it.name !== "_avatars"
       )
       .map((it) => ({
         name: it.name,
@@ -1593,13 +1614,85 @@ async function renderFolderShare(env, settings, row, dir) {
           it &&
           (it.type === "file" || it.type === "dir") &&
           it.name !== ".gitkeep" &&
-          it.name !== TRASH_DIR
+          it.name !== TRASH_DIR &&
+          it.name !== "_avatars"
       )
       .sort((a, b) => (a.type === b.type ? a.name.localeCompare(b.name, "zh-CN") : a.type === "dir" ? -1 : 1));
   }
 
   return new Response(sharePageHtml(row, dir, items), {
     headers: { "Content-Type": "text/html; charset=utf-8", "Cache-Control": "no-store" },
+  });
+}
+
+async function uploadAvatar(request, env) {
+  const user = await currentUser(request, env);
+  if (!user) return json({ error: "unauthorized", message: "请先登录" }, 401);
+
+  const settings = await getSettings(env);
+  if (!settings.owner || !settings.token) {
+    return json({ error: "no_write", message: "站长还没配置可写仓库" }, 400);
+  }
+
+  let form;
+  try {
+    form = await request.formData();
+  } catch {
+    return json({ error: "bad_form" }, 400);
+  }
+
+  const file = form.get("file");
+  if (!file || typeof file === "string") return json({ error: "no_file" }, 400);
+  if (file.size > 2 * 1024 * 1024) {
+    return json({ error: "too_large", message: "头像最大 2MB" }, 413);
+  }
+
+  const ext = (String(file.name || "png").split(".").pop() || "png")
+    .toLowerCase()
+    .replace(/[^a-z0-9]/g, "")
+    .slice(0, 5) || "png";
+  const path = `_avatars/u_${user.id}.${ext}`;
+  const content = await toBase64(file);
+  const res = await putContent(env, settings, path, content, `avatar ${user.username}`);
+  if (!res.ok) return json({ error: "upload_failed", status: res.status }, 502);
+
+  return json({ ok: true, url: `/api/avatar?id=${user.id}&v=${Date.now()}` });
+}
+
+async function getAvatar(request, env) {
+  const url = new URL(request.url);
+  const id = Number(url.searchParams.get("id"));
+  if (!id) return json({ error: "bad_id" }, 400);
+
+  const settings = await getSettings(env);
+  if (!settings.owner) return json({ error: "no_repo" }, 400);
+
+  const dir = await fetch(githubContentsUrl(settings.owner, settings.name, settings.branch, "_avatars"), {
+    headers: githubHeaders(settings.token),
+  });
+  if (!dir.ok) return json({ error: "not_found" }, 404);
+
+  const list = await dir.json();
+  const target = (Array.isArray(list) ? list : []).find((f) => f.name.startsWith(`u_${id}.`));
+  if (!target) return json({ error: "not_found" }, 404);
+
+  const raw = await fetch(githubRawUrl(settings.owner, settings.name, settings.branch, target.path), {
+    headers: githubHeaders(settings.token),
+  });
+  if (!raw.ok) return json({ error: "fetch_failed" }, 502);
+
+  const type = /\.png$/i.test(target.name)
+    ? "image/png"
+    : /\.jpe?g$/i.test(target.name)
+    ? "image/jpeg"
+    : /\.gif$/i.test(target.name)
+    ? "image/gif"
+    : /\.webp$/i.test(target.name)
+    ? "image/webp"
+    : "image/png";
+
+  return new Response(raw.body, {
+    headers: { "Content-Type": type, "Cache-Control": "public, max-age=3600" },
   });
 }
 
@@ -2726,6 +2819,8 @@ const ROUTES = {
   "POST move": moveItem,
   "POST delete": deleteFile,
   "GET search": searchFiles,
+  "POST avatar": uploadAvatar,
+  "GET avatar": getAvatar,
   "GET trash": listTrash,
   "POST trash/restore": restoreTrash,
   "POST trash/purge": purgeTrash,

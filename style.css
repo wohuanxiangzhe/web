@@ -1810,3 +1810,18 @@ body.dark .act { background: #191927; }
   display: block;
   transform: scale(1.15);
 }
+
+/* ---------- 用户头像 ---------- */
+
+.user-chip .ava.has-img {
+  padding: 0;
+  overflow: hidden;
+  background: #fff;
+}
+
+.user-chip .ava.has-img img {
+  width: 100%;
+  height: 100%;
+  object-fit: cover;
+  display: block;
+}

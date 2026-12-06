@@ -33,6 +33,29 @@
     <p class="hero-note">注册免费 · 一个账号通用</p>
   </section>
 
+  <section class="section" id="quick">
+    <div class="section-head">
+      <h2>不用登录，直接分享</h2>
+      <p>选个文件，挑个有效期，生成链接就能发出去。单文件 50 MB 以内，每小时最多 6 次。</p>
+    </div>
+    <div class="qs-card">
+      <div class="qs-row">
+        <input type="file" id="qsFile" class="qs-file">
+        <select id="qsDays" class="qs-select">
+          <option value="1">1 天</option>
+          <option value="7" selected>7 天</option>
+          <option value="30">30 天</option>
+          <option value="90">90 天</option>
+          <option value="365">1 年</option>
+        </select>
+      </div>
+      <input type="text" id="qsNote" class="qs-note" maxlength="100" placeholder="备注（可选，自己看的）">
+      <button class="btn btn-primary btn-block" id="qsGo" type="button">上传并生成链接</button>
+      <div class="qs-result" id="qsResult" hidden></div>
+    </div>
+    <div class="qs-history" id="qsHistory"></div>
+  </section>
+
   <section id="features">
     <div class="grid-3">
       <article class="card">
@@ -57,29 +80,6 @@
         <p>每个文件都能复制一条链接，发给别人就能直接下载，不用注册。</p>
       </article>
     </div>
-  </section>
-
-  <section class="section" id="quick">
-    <div class="section-head">
-      <h2>不用登录，直接分享</h2>
-      <p>选个文件，挑个有效期，生成链接就能发出去。单文件 50 MB 以内，每小时最多 6 次。</p>
-    </div>
-    <div class="qs-card">
-      <div class="qs-row">
-        <input type="file" id="qsFile" class="qs-file">
-        <select id="qsDays" class="qs-select">
-          <option value="1">1 天</option>
-          <option value="7" selected>7 天</option>
-          <option value="30">30 天</option>
-          <option value="90">90 天</option>
-          <option value="365">1 年</option>
-        </select>
-      </div>
-      <input type="text" id="qsNote" class="qs-note" maxlength="100" placeholder="备注（可选，自己看的）">
-      <button class="btn btn-primary btn-block" id="qsGo" type="button">上传并生成链接</button>
-      <div class="qs-result" id="qsResult" hidden></div>
-    </div>
-    <div class="qs-history" id="qsHistory"></div>
   </section>
 
   <section class="section" id="how">

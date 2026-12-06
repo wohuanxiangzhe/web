@@ -101,19 +101,19 @@
   /* ---------- 文件类型 ---------- */
 
   const TYPES = {
-    html: ["HTML", "#6366f1,#06b6d4"], htm: ["HTML", "#6366f1,#06b6d4"],
-    css: ["CSS", "#0ea5e9,#6366f1"], js: ["JS", "#f59e0b,#ec4899"],
+    html: ["HTML", "#0891b2,#06b6d4"], htm: ["HTML", "#0891b2,#06b6d4"],
+    css: ["CSS", "#0ea5e9,#0891b2"], js: ["JS", "#f59e0b,#ec4899"],
     json: ["JSON", "#22c55e,#06b6d4"], md: ["MD", "#64748b,#94a3b8"],
     txt: ["TXT", "#64748b,#94a3b8"], pdf: ["PDF", "#ef4444,#f59e0b"],
-    png: ["PNG", "#ec4899,#8b5cf6"], jpg: ["JPG", "#ec4899,#8b5cf6"],
-    jpeg: ["JPG", "#ec4899,#8b5cf6"], gif: ["GIF", "#ec4899,#8b5cf6"],
-    webp: ["WEBP", "#ec4899,#8b5cf6"], svg: ["SVG", "#06b6d4,#6366f1"],
+    png: ["PNG", "#ec4899,#0d9488"], jpg: ["JPG", "#ec4899,#0d9488"],
+    jpeg: ["JPG", "#ec4899,#0d9488"], gif: ["GIF", "#ec4899,#0d9488"],
+    webp: ["WEBP", "#ec4899,#0d9488"], svg: ["SVG", "#06b6d4,#0891b2"],
     zip: ["ZIP", "#f59e0b,#ef4444"], "7z": ["7Z", "#f59e0b,#ef4444"],
     rar: ["RAR", "#f59e0b,#ef4444"], gz: ["GZ", "#f59e0b,#ef4444"],
-    tar: ["TAR", "#f59e0b,#ef4444"], mp4: ["MP4", "#0ea5e9,#8b5cf6"],
+    tar: ["TAR", "#f59e0b,#ef4444"], mp4: ["MP4", "#0ea5e9,#0d9488"],
     mp3: ["MP3", "#22c55e,#0ea5e9"], apk: ["APK", "#22c55e,#06b6d4"],
-    exe: ["EXE", "#6366f1,#0ea5e9"], doc: ["DOC", "#2563eb,#6366f1"],
-    docx: ["DOC", "#2563eb,#6366f1"], xls: ["XLS", "#16a34a,#22c55e"],
+    exe: ["EXE", "#0891b2,#0ea5e9"], doc: ["DOC", "#2563eb,#0891b2"],
+    docx: ["DOC", "#2563eb,#0891b2"], xls: ["XLS", "#16a34a,#22c55e"],
     xlsx: ["XLS", "#16a34a,#22c55e"], ppt: ["PPT", "#ef4444,#f59e0b"],
     pptx: ["PPT", "#ef4444,#f59e0b"],
   };
@@ -2152,7 +2152,7 @@
     badge.className = "badge";
     badge.textContent = isDir ? "DIR" : label;
     badge.style.background = isDir
-      ? "linear-gradient(135deg,#6366f1,#06b6d4)"
+      ? "linear-gradient(135deg,#0891b2,#06b6d4)"
       : "linear-gradient(135deg," + colors + ")";
 
     if (!isDir && IMG_RE.test(item.name) && item.kind !== "multipart") {

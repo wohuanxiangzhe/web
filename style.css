@@ -2421,3 +2421,127 @@ body.dark .cp-text { background: #0f0f18; }
   z-index: 90;
   pointer-events: none;
 }
+
+/* ---------- 聊天室增强 ---------- */
+
+.chat-head-right { display: flex; align-items: center; gap: 10px; }
+.chat-online { font-size: 0.76rem; color: var(--ink-3); }
+
+.chat-searchbar {
+  display: flex;
+  gap: 8px;
+  margin-bottom: 10px;
+}
+
+.chat-searchbar[hidden] { display: none; }
+
+.chat-searchbar input {
+  flex: 1;
+  padding: 10px 14px;
+  border: 1px solid var(--line-2);
+  border-radius: 12px;
+  background: var(--surface);
+  color: var(--ink);
+  font: inherit;
+  font-size: 0.86rem;
+  outline: none;
+}
+
+.chat-more {
+  display: block;
+  margin: 0 auto 12px;
+  padding: 7px 16px;
+  border: 1px solid var(--line-2);
+  border-radius: 999px;
+  background: var(--surface);
+  color: var(--ink-2);
+  font-size: 0.76rem;
+  cursor: pointer;
+}
+
+.chat-more[hidden] { display: none; }
+.chat-more:hover { border-color: var(--brand); color: var(--brand); }
+
+.at-panel {
+  position: absolute;
+  left: 16px;
+  right: 16px;
+  bottom: 70px;
+  max-height: 180px;
+  overflow-y: auto;
+  padding: 6px;
+  border: 1px solid var(--line);
+  border-radius: 14px;
+  background: var(--surface);
+  box-shadow: var(--shadow-md);
+  z-index: 40;
+}
+
+.at-panel[hidden] { display: none; }
+
+.at-panel button {
+  display: block;
+  width: 100%;
+  text-align: left;
+  padding: 8px 12px;
+  border: 0;
+  border-radius: 8px;
+  background: transparent;
+  color: var(--ink);
+  font: inherit;
+  font-size: 0.86rem;
+  cursor: pointer;
+}
+
+.at-panel button:hover { background: var(--brand-soft); }
+
+/* 手机：输入框固定底部 */
+@media (max-width: 860px) {
+  .chat-wrap { padding-bottom: 140px; }
+
+  .chat-input {
+    position: fixed;
+    left: 10px;
+    right: 10px;
+    bottom: calc(10px + env(safe-area-inset-bottom, 0px));
+    z-index: 65;
+    padding: 7px;
+    border-radius: 18px;
+    background: rgba(255, 255, 255, 0.8);
+    -webkit-backdrop-filter: blur(20px) saturate(180%);
+    backdrop-filter: blur(20px) saturate(180%);
+    border: 1px solid rgba(255, 255, 255, 0.5);
+    box-shadow: 0 10px 30px -14px rgba(16, 16, 40, 0.35);
+  }
+
+  .chat-input input { background: #fff; }
+
+  body.dark .chat-input {
+    background: rgba(20, 20, 28, 0.8);
+    border-color: rgba(255, 255, 255, 0.1);
+  }
+
+  body.dark .chat-input input { background: #0f0f18; }
+}
+
+/* 博客 Markdown */
+.post-body h2, .post-body h3, .post-body h4 { margin: 22px 0 10px; }
+.post-body ul { margin: 0 0 16px; padding-left: 22px; }
+.post-body li { margin-bottom: 6px; line-height: 1.8; color: var(--ink-2); }
+.post-body code {
+  padding: 2px 6px;
+  border-radius: 5px;
+  background: #f0f0f7;
+  font-size: 0.86em;
+}
+.post-body pre {
+  padding: 14px;
+  border-radius: 12px;
+  background: #f7f7fb;
+  overflow-x: auto;
+  margin: 0 0 16px;
+}
+.post-body pre code { background: none; padding: 0; font-size: 0.8rem; line-height: 1.7; }
+.post-body a { color: var(--brand); }
+body.dark .post-body code { background: #1c1c2a; }
+body.dark .post-body pre { background: #0f0f18; }

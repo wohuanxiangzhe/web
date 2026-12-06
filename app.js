@@ -137,6 +137,108 @@
 
   /* ---------- 主页 ---------- */
 
+  function initQuickShare() {
+    const fileInput = $("#qsFile");
+    const daysSel = $("#qsDays");
+    const noteInput = $("#qsNote");
+    const goBtn = $("#qsGo");
+    const result = $("#qsResult");
+    const history = $("#qsHistory");
+    if (!goBtn) return;
+
+    let ownerKey = localStorage.getItem("qs.key");
+    if (!ownerKey) {
+      ownerKey = Math.random().toString(36).slice(2, 10) + Date.now().toString(36);
+      localStorage.setItem("qs.key", ownerKey);
+    }
+
+    async function loadHistory() {
+      try {
+        const data = await api("quick/history?key=" + encodeURIComponent(ownerKey));
+        const items = data.items || [];
+        history.textContent = "";
+        if (!items.length) return;
+
+        const head = document.createElement("p");
+        head.className = "zip-head";
+        head.textContent = "我分享过的";
+        history.append(head);
+
+        items.forEach((it) => {
+          const row = document.createElement("div");
+          row.className = "qs-item" + (it.expired ? " dead" : "");
+
+          const nm = document.createElement("span");
+          nm.className = "qi-name";
+          nm.textContent = it.name;
+
+          const meta = document.createElement("span");
+          meta.className = "qi-meta";
+          meta.textContent = it.expired
+            ? "已失效"
+            : it.expires_at
+            ? "至 " + new Date(it.expires_at).toLocaleDateString("zh-CN")
+            : "";
+
+          const copy = document.createElement("button");
+          copy.className = "btn btn-ghost btn-sm";
+          copy.type = "button";
+          copy.textContent = it.expired ? "失效" : "复制";
+          copy.disabled = it.expired;
+          copy.addEventListener("click", async () => {
+            const link = location.origin + "/s/" + it.token;
+            const ok = await copyText(link);
+            toast(ok ? "链接已复制" : "复制失败");
+          });
+
+          row.append(nm, meta, copy);
+          history.append(row);
+        });
+      } catch {
+        /* 历史读不到就算了 */
+      }
+    }
+
+    goBtn.addEventListener("click", async () => {
+      const file = fileInput.files && fileInput.files[0];
+      if (!file) return toast("先选个文件");
+      if (file.size > 50 * 1024 * 1024) return toast("单文件最大 50MB");
+
+      goBtn.disabled = true;
+      goBtn.textContent = "上传中…";
+      result.hidden = true;
+
+      try {
+        const fd = new FormData();
+        fd.append("file", file);
+        fd.append("days", daysSel.value);
+        fd.append("note", noteInput.value);
+        fd.append("key", ownerKey);
+
+        const data = await api("quick", { method: "POST", body: fd });
+        const link = location.origin + data.url;
+
+        result.hidden = false;
+        result.innerHTML =
+          "链接：<a href=\"" + data.url + "\" target=\"_blank\" rel=\"noopener\">" + link + "</a><br>有效期 " + data.days + " 天";
+
+        const ok = await copyText(link);
+        toast(ok ? "链接已复制" : "生成成功");
+
+        fileInput.value = "";
+        noteInput.value = "";
+        loadHistory();
+      } catch (err) {
+        toast(err.message || "上传失败");
+      } finally {
+        goBtn.disabled = false;
+        goBtn.textContent = "上传并生成链接";
+      }
+    });
+
+    loadHistory();
+  }
+
   async function initHome() {
     try {
       const { user } = await api("me");
@@ -2986,7 +3088,10 @@
   document.addEventListener("DOMContentLoaded", () => {
     if (localStorage.getItem("pan.dark") === "1") document.body.classList.add("dark");
     initNav();
-    if (page === "home") initHome();
+    if (page === "home") {
+      initHome();
+      initQuickShare();
+    }
     if (page === "auth") initAuth();
     if (page === "pan") initPan();
     if (page === "admin") initAdmin();

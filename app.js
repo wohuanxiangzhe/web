@@ -3552,6 +3552,46 @@
       }
     }
 
+    // 电脑拖拽发送
+    let dragDepth = 0;
+    const chatBody = $("#chatBody");
+
+    if (chatBody) {
+      document.addEventListener("dragenter", (e) => {
+        if (!e.dataTransfer || !e.dataTransfer.types.includes("Files")) return;
+        e.preventDefault();
+        dragDepth++;
+        chatBody.classList.add("dragging");
+      });
+
+      document.addEventListener("dragover", (e) => {
+        if (!e.dataTransfer || !e.dataTransfer.types.includes("Files")) return;
+        e.preventDefault();
+        e.dataTransfer.dropEffect = "copy";
+      });
+
+      document.addEventListener("dragleave", (e) => {
+        dragDepth = Math.max(0, dragDepth - 1);
+        if (!dragDepth) chatBody.classList.remove("dragging");
+      });
+
+      document.addEventListener("drop", async (e) => {
+        if (!e.dataTransfer || !e.dataTransfer.files || !e.dataTransfer.files.length) return;
+        e.preventDefault();
+        dragDepth = 0;
+        chatBody.classList.remove("dragging");
+
+        const files = Array.from(e.dataTransfer.files);
+        for (const f of files) {
+          if (f.type.startsWith("image/") || f.type.startsWith("video/")) {
+            await sendMediaFile(f);
+          } else {
+            toast("只能拖图片或视频，其他文件点 📎 从网盘发");
+          }
+        }
+      });
+    }
+
     if (mediaBtn && mediaInput) {
       mediaBtn.addEventListener("click", () => mediaInput.click());
       mediaInput.addEventListener("change", async () => {

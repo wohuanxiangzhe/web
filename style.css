@@ -2102,3 +2102,97 @@ body.dark .msg:not(.mine) .msg-text { background: #1c1c2a; }
 
 .post-acts { display: flex; gap: 6px; margin-top: 10px; }
 .post-acts .btn { padding: 5px 11px; font-size: 0.74rem; }
+
+/* ---------- 聊天室表情 ---------- */
+
+.chat-tool {
+  flex: none;
+  width: 44px;
+  height: 44px;
+  border: 1px solid var(--line-2);
+  border-radius: 14px;
+  background: var(--surface);
+  color: var(--ink-2);
+  font-size: 1.15rem;
+  cursor: pointer;
+  transition: 0.2s var(--ease);
+}
+
+.chat-tool:hover { border-color: var(--brand); color: var(--brand); background: var(--brand-soft); }
+
+.emoji-panel {
+  display: grid;
+  grid-template-columns: repeat(10, 1fr);
+  gap: 4px;
+  padding: 10px;
+  margin-bottom: 10px;
+  border: 1px solid var(--line);
+  border-radius: 14px;
+  background: var(--surface);
+  box-shadow: var(--shadow-md);
+}
+
+.emoji-panel[hidden] { display: none; }
+
+.emoji-panel button {
+  border: 0;
+  background: transparent;
+  font-size: 1.25rem;
+  line-height: 1;
+  padding: 6px 0;
+  border-radius: 8px;
+  cursor: pointer;
+}
+
+.emoji-panel button:hover { background: var(--brand-soft); }
+
+/* ---------- 聊天室文件卡片 ---------- */
+
+.msg-file {
+  display: inline-flex;
+  align-items: center;
+  gap: 10px;
+  padding: 10px 14px;
+  margin-top: 4px;
+  border: 1px solid var(--line);
+  border-radius: 12px;
+  background: var(--surface);
+  max-width: 100%;
+}
+
+.mf-icon {
+  flex: none;
+  width: 34px;
+  height: 34px;
+  border-radius: 9px;
+  background: linear-gradient(135deg, #0891b2, #0d9488);
+  color: #fff;
+  display: grid;
+  place-items: center;
+  font-size: 0.56rem;
+  font-weight: 800;
+}
+
+.mf-name {
+  flex: 1;
+  min-width: 0;
+  font-size: 0.86rem;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.mf-size { flex: none; font-size: 0.72rem; color: var(--ink-3); }
+
+.mf-dl {
+  flex: none;
+  font-size: 0.78rem;
+  font-weight: 600;
+  color: var(--brand);
+  text-decoration: none;
+  padding: 4px 10px;
+  border-radius: 8px;
+  background: var(--brand-soft);
+}
+
+.msg.mine .msg-file { background: var(--brand-soft); }

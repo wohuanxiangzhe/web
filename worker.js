@@ -1257,6 +1257,32 @@ async function uploadFile(request, env) {
     return json({ error: "upload_failed", status: res.status, message: detail.slice(0, 160) }, 502);
   }
 
+  // 校验实际存进去的大小，防止编码失败传成空文件
+  let stored = file.size;
+  try {
+    const check = await fetch(githubContentsUrl(settings.owner, settings.name, branch, path), {
+      headers: githubHeaders(settings.token),
+    });
+    if (check.ok) {
+      const meta = await check.json();
+      stored = Number(meta.size) || 0;
+    }
+  } catch {
+    /* 查不到就当正常 */
+  }
+
+  if (stored !== file.size) {
+    return json(
+      {
+        error: "size_mismatch",
+        message: `上传不完整：原文件 ${file.size} 字节，实际存了 ${stored} 字节，请重试`,
+        expected: file.size,
+        actual: stored,
+      },
+      500
+    );
+  }
+
   await logActivity(env, user, "upload", name, file.size, path);
   return json({ ok: true, name, size: file.size, replaced: Boolean(sha) });
 }

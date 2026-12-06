@@ -1401,8 +1401,9 @@ async function deleteFile(request, env) {
 
   if (!r.owner || !r.token) return json({ error: "no_write" }, 400);
 
-  const name = safeName(body?.name || "");
-  if (!name) return json({ error: "bad_name" }, 400);
+  const rel = safeRelPath(body?.path || body?.name || "");
+  const name = safeName(rel.split("/").pop() || "");
+  if (!rel || !name) return json({ error: "bad_name" }, 400);
 
   if (body?.kind === "multipart") {
     const parts = Number(body?.parts) || 0;
@@ -1427,7 +1428,7 @@ async function deleteFile(request, env) {
     return json({ ok: true });
   }
 
-  const path = `${userDir(user)}/${name}`;
+  const path = `${userDir(user)}/${rel}`;
   const branch = r.branch;
 
   const head = await fetch(githubContentsUrl(r.owner, r.name, branch, path), {

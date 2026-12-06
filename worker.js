@@ -921,12 +921,39 @@ async function walkFiles(env, settings, prefix) {
 }
 
 async function moveFile(env, settings, from, to) {
-  const meta = await fetch(githubContentsUrl(settings.owner, settings.name, settings.branch, from), {
+  // 用 raw 取原始字节：Contents API 对 >1MB 的文件 content 字段是空的
+  const raw = await fetch(githubRawUrl(settings.owner, settings.name, settings.branch, from), {
     headers: githubHeaders(settings.token),
-  }).then((r) => (r.ok ? r.json() : null));
-  if (!meta || typeof meta.content !== "string") return false;
-  const put = await putContent(env, settings, to, meta.content.replace(/\n/g, ""), "rename");
+  });
+  if (!raw.ok) return false;
+
+  const buf = await raw.arrayBuffer();
+  if (!buf.byteLength) return false;
+
+  const bytes = new Uint8Array(buf);
+  let binary = "";
+  const chunk = 0x8000;
+  for (let i = 0; i < bytes.length; i += chunk) {
+    binary += String.fromCharCode.apply(null, bytes.subarray(i, i + chunk));
+  }
+  const content = btoa(binary);
+
+  const put = await putContent(env, settings, to, content, "rename");
   if (!put.ok) return false;
+
+  // 校验目标文件大小
+  try {
+    const check = await fetch(githubContentsUrl(settings.owner, settings.name, settings.branch, to), {
+      headers: githubHeaders(settings.token),
+    });
+    if (check.ok) {
+      const meta = await check.json();
+      if (Number(meta.size) !== buf.byteLength) return false;
+    }
+  } catch {
+    /* 查不到就当成功 */
+  }
+
   await deletePath(env, settings, from, "rename");
   return true;
 }

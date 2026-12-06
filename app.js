@@ -3092,6 +3092,7 @@
     let timer = null;
     let myName = "";
     let isAdminUser = false;
+    let editingId = 0;
     const rendered = new Set();
 
     const list = $("#chatList");
@@ -3230,6 +3231,7 @@
     if (!$("#blogListBox")) return;
 
     let isAdminUser = false;
+    let editingId = 0;
 
     function showList() {
       $("#blogPostBox").hidden = true;
@@ -3262,6 +3264,46 @@
           (it.author || "站长") + " · " + new Date(it.created_at).toLocaleDateString("zh-CN");
 
         card.append(title, meta);
+
+        if (isAdminUser) {
+          const acts = document.createElement("div");
+          acts.className = "post-acts";
+
+          const edit = document.createElement("button");
+          edit.className = "btn btn-ghost btn-sm";
+          edit.type = "button";
+          edit.textContent = "编辑";
+          edit.addEventListener("click", async (e) => {
+            e.stopPropagation();
+            await openPost(it.id);
+            $("#blogPostBox").hidden = true;
+            $("#blogEditor").hidden = false;
+            $("#editTitle").value = $("#postTitle").textContent;
+            $("#editBody").value = $("#postBody").textContent;
+            editingId = it.id;
+            window.scrollTo({ top: 0, behavior: "smooth" });
+          });
+
+          const del = document.createElement("button");
+          del.className = "btn btn-ghost btn-sm";
+          del.type = "button";
+          del.textContent = "删除";
+          del.addEventListener("click", async (e) => {
+            e.stopPropagation();
+            if (!window.confirm("删除《" + it.title + "》？")) return;
+            try {
+              await api("post/delete", { method: "POST", body: { id: it.id } });
+              toast("已删除");
+              loadList();
+            } catch (err) {
+              toast(err.message || "删除失败");
+            }
+          });
+
+          acts.append(edit, del);
+          card.append(acts);
+        }
+
         card.addEventListener("click", () => openPost(it.id));
         box.append(card);
       });
@@ -3313,6 +3355,7 @@
       $("#blogEditor").hidden = false;
       $("#editTitle").value = "";
       $("#editBody").value = "";
+      editingId = 0;
       $("#editTitle").focus();
     });
 
@@ -3325,8 +3368,9 @@
       btn.disabled = true;
       btn.textContent = "发布中…";
       try {
-        await api("post", { method: "POST", body: { title, content } });
-        toast("已发布");
+        await api("post", { method: "POST", body: { title, content, id: editingId || undefined } });
+        toast(editingId ? "已更新" : "已发布");
+        editingId = 0;
         showList();
         await loadList();
       } catch (err) {

@@ -2036,3 +2036,20 @@ body.dark .qs-result { background: #0d2b33; border-color: #155e6b; }
 .post-body p { margin: 0 0 16px; line-height: 1.9; color: var(--ink-2); font-size: 0.96rem; }
 
 .blog-actions { display: flex; gap: 10px; margin-top: 14px; }
+
+.qs-tip {
+  margin: 10px 0 0 !important;
+  padding: 9px 13px;
+  border-radius: 10px;
+  background: #fffbeb;
+  border: 1px solid #fde68a;
+  color: #92400e;
+  font-size: 0.78rem !important;
+  line-height: 1.7;
+}
+
+body.dark .qs-tip {
+  background: rgba(146, 64, 14, 0.18);
+  border-color: rgba(253, 230, 138, 0.25);
+  color: #fbbf24;
+}

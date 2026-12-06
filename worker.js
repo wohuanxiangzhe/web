@@ -722,7 +722,9 @@ async function listFiles(request, env) {
           (it.type === "file" || it.type === "dir") &&
           it.name !== ".gitkeep" &&
           it.name !== TRASH_DIR &&
-          it.name !== "_avatars"
+          it.name !== "_avatars" &&
+          it.name !== "_chat" &&
+          it.name !== "_quick"
       )
       .map((it) => ({
         name: it.name,
@@ -1667,7 +1669,9 @@ async function renderFolderShare(env, settings, row, dir) {
           (it.type === "file" || it.type === "dir") &&
           it.name !== ".gitkeep" &&
           it.name !== TRASH_DIR &&
-          it.name !== "_avatars"
+          it.name !== "_avatars" &&
+          it.name !== "_chat" &&
+          it.name !== "_quick"
       )
       .sort((a, b) => (a.type === b.type ? a.name.localeCompare(b.name, "zh-CN") : a.type === "dir" ? -1 : 1));
   }
@@ -1753,19 +1757,76 @@ const QUICK_PER_HOUR = 6;
 
 /* ---------- 聊天室 ---------- */
 
+const CHAT_PATH = "_chat/messages.json";
+const CHAT_MAX = 500;
+
+function utf8ToBase64(str) {
+  const bytes = new TextEncoder().encode(str);
+  let binary = "";
+  const chunk = 0x8000;
+  for (let i = 0; i < bytes.length; i += chunk) {
+    binary += String.fromCharCode.apply(null, bytes.subarray(i, i + chunk));
+  }
+  return btoa(binary);
+}
+
+function base64ToUtf8(b64) {
+  const raw = atob(String(b64 || "").replace(/\n/g, ""));
+  return new TextDecoder("utf-8").decode(Uint8Array.from(raw, (c) => c.charCodeAt(0)));
+}
+
+async function readChatFile(env, settings) {
+  const res = await fetch(githubContentsUrl(settings.owner, settings.name, settings.branch, CHAT_PATH), {
+    headers: githubHeaders(settings.token),
+  });
+  if (res.status === 404) return { items: [], sha: null };
+  if (!res.ok) throw new Error("read_failed_" + res.status);
+  const meta = await res.json();
+  try {
+    const data = JSON.parse(base64ToUtf8(meta.content));
+    return { items: Array.isArray(data.items) ? data.items : [], sha: meta.sha };
+  } catch {
+    return { items: [], sha: meta.sha };
+  }
+}
+
+async function writeChatFile(env, settings, items, sha) {
+  const body = {
+    message: "chat update",
+    content: utf8ToBase64(JSON.stringify({ items })),
+    branch: settings.branch,
+  };
+  if (sha) body.sha = sha;
+
+  return fetch(
+    `https://api.github.com/repos/${encodeURIComponent(settings.owner)}/${encodeURIComponent(
+      settings.name
+    )}/contents/${CHAT_PATH.split("/").map(encodeURIComponent).join("/")}`,
+    {
+      method: "PUT",
+      headers: { ...githubHeaders(settings.token), "Content-Type": "application/json" },
+      body: JSON.stringify(body),
+    }
+  );
+}
+
 async function chatList(request, env) {
   const user = await currentUser(request, env);
   if (!user) return json({ error: "unauthorized", message: "请先登录" }, 401);
 
-  const since = Number(new URL(request.url).searchParams.get("since")) || 0;
-  const { results } = await env.DB.prepare(
-    `SELECT id, username, content, created_at FROM messages
-      WHERE id > ?1 ORDER BY id ASC LIMIT 100`
-  )
-    .bind(since)
-    .all();
+  const settings = await getSettings(env);
+  if (!settings.owner) return json({ error: "no_repo" }, 400);
 
-  const items = results || [];
+  const since = Number(new URL(request.url).searchParams.get("since")) || 0;
+
+  let items = [];
+  try {
+    const data = await readChatFile(env, settings);
+    items = data.items.filter((m) => Number(m.id) > since).slice(0, 100);
+  } catch {
+    return json({ error: "read_failed", message: "聊天记录读取失败" }, 502);
+  }
+
   return json({
     ok: true,
     items,
@@ -1781,25 +1842,40 @@ async function chatSend(request, env) {
   const content = String(body?.content || "").trim().slice(0, 500);
   if (!content) return json({ error: "empty", message: "说点什么" }, 400);
 
-  // 10 秒内最多 3 条
-  const since = new Date(Date.now() - 10000).toISOString();
-  const recent = await env.DB.prepare(
-    `SELECT COUNT(*) AS n FROM messages WHERE user_id = ?1 AND created_at > ?2`
-  )
-    .bind(user.id, since)
-    .first();
-  if ((Number(recent?.n) || 0) >= 3) {
-    return json({ error: "rate_limited", message: "发太快了，歇一下" }, 429);
-  }
+  const settings = await getSettings(env);
+  if (!settings.owner) return json({ error: "no_repo" }, 400);
 
   const created_at = new Date().toISOString();
-  const res = await env.DB.prepare(
-    `INSERT INTO messages (user_id, username, content, created_at) VALUES (?1, ?2, ?3, ?4)`
-  )
-    .bind(user.id, user.username, content, created_at)
-    .run();
 
-  return json({ ok: true, id: res.meta.last_row_id, username: user.username, content, created_at }, 201);
+  for (let attempt = 0; attempt < 2; attempt++) {
+    try {
+      const { items, sha } = await readChatFile(env, settings);
+
+      // 10 秒内最多 3 条（按仓库里的聊天记录算）
+      const cutoff = Date.now() - 10000;
+      const recentCount = items.filter(
+        (m) => m.username === user.username && new Date(m.created_at).getTime() > cutoff
+      ).length;
+      if (recentCount >= 3) {
+        return json({ error: "rate_limited", message: "发太快了，歇一下" }, 429);
+      }
+
+      const nextId = items.length ? Number(items[items.length - 1].id) + 1 : 1;
+      const msg = { id: nextId, username: user.username, content, created_at };
+      const next = items.concat(msg).slice(-CHAT_MAX);
+
+      const put = await writeChatFile(env, settings, next, sha);
+      if (!put.ok) {
+        if (put.status === 409 || put.status === 422) continue;
+        return json({ error: "write_failed", status: put.status }, 502);
+      }
+      return json({ ok: true, ...msg }, 201);
+    } catch {
+      if (attempt === 1) return json({ error: "write_failed" }, 502);
+    }
+  }
+
+  return json({ error: "write_failed", message: "发送失败，重试一下" }, 502);
 }
 
 /* ---------- 博客 ---------- */

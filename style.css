@@ -2361,3 +2361,14 @@ body.dark .cp-text { background: #0f0f18; }
   display: block;
 }
 
+
+/* 自己的表情靠右 */
+.msg.mine .msg-sticker {
+  display: flex;
+  justify-content: flex-end;
+}
+
+.msg:not(.mine) .msg-sticker {
+  display: flex;
+  justify-content: flex-start;
+}

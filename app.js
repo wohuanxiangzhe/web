@@ -3083,6 +3083,235 @@
     });
   }
 
+  /* ---------- 聊天室 ---------- */
+
+  function initChat() {
+    if (!$("#chatBody")) return;
+
+    let lastId = 0;
+    let timer = null;
+
+    const list = $("#chatList");
+    const input = $("#chatInput");
+    const send = $("#chatSend");
+
+    function append(item) {
+      const row = document.createElement("div");
+      row.className = "msg";
+
+      const ava = document.createElement("span");
+      ava.className = "msg-ava";
+      ava.textContent = (item.username || "?").charAt(0).toUpperCase();
+
+      const body = document.createElement("div");
+      body.className = "msg-body";
+
+      const top = document.createElement("div");
+      top.className = "msg-top";
+      const name = document.createElement("b");
+      name.textContent = item.username;
+      const time = document.createElement("span");
+      time.textContent = new Date(item.created_at).toLocaleTimeString("zh-CN", { hour: "2-digit", minute: "2-digit" });
+      top.append(name, time);
+
+      const text = document.createElement("p");
+      text.className = "msg-text";
+      text.textContent = item.content;
+
+      body.append(top, text);
+      row.append(ava, body);
+      list.append(row);
+    }
+
+    async function poll() {
+      try {
+        const data = await api("chat?since=" + lastId);
+        const items = data.items || [];
+        if (items.length) {
+          const empty = list.querySelector(".chat-empty");
+          if (empty) empty.remove();
+          items.forEach(append);
+          lastId = data.lastId || lastId;
+          list.scrollTop = list.scrollHeight;
+        }
+        $("#chatStatus").textContent = "在线 · 每 3 秒刷新";
+      } catch (err) {
+        $("#chatStatus").textContent = "连接失败：" + (err.message || "");
+      }
+    }
+
+    async function sendMsg() {
+      const content = input.value.trim();
+      if (!content) return;
+      send.disabled = true;
+      try {
+        await api("chat", { method: "POST", body: { content } });
+        input.value = "";
+        await poll();
+      } catch (err) {
+        toast(err.message || "发送失败");
+      } finally {
+        send.disabled = false;
+        input.focus();
+      }
+    }
+
+    send.addEventListener("click", sendMsg);
+    input.addEventListener("keydown", (e) => {
+      if (e.key === "Enter") sendMsg();
+    });
+
+    (async () => {
+      try {
+        const { user } = await api("me");
+        if (!user) {
+          $("#chatGuest").hidden = false;
+          return;
+        }
+        $("#chatBody").hidden = false;
+        if (user.username) setUserChip(user.username, user);
+        const empty = document.createElement("div");
+        empty.className = "chat-empty";
+        empty.textContent = "还没有人说话，发第一条吧";
+        list.append(empty);
+        await poll();
+        timer = setInterval(poll, 3000);
+      } catch {
+        $("#chatGuest").hidden = false;
+      }
+    })();
+
+    window.addEventListener("beforeunload", () => clearInterval(timer));
+  }
+
+  /* ---------- 博客 ---------- */
+
+  function initBlog() {
+    if (!$("#blogListBox")) return;
+
+    let isAdminUser = false;
+
+    function showList() {
+      $("#blogPostBox").hidden = true;
+      $("#blogEditor").hidden = true;
+      $("#blogListBox").hidden = false;
+    }
+
+    function renderList(items) {
+      const box = $("#blogList");
+      box.textContent = "";
+
+      if (!items.length) {
+        const empty = document.createElement("div");
+        empty.className = "state";
+        empty.innerHTML = "<b>还没有文章</b>站长写了会出现在这里。";
+        box.append(empty);
+        return;
+      }
+
+      items.forEach((it) => {
+        const card = document.createElement("div");
+        card.className = "post-card";
+
+        const title = document.createElement("h3");
+        title.textContent = it.title;
+
+        const meta = document.createElement("p");
+        meta.className = "post-meta";
+        meta.textContent =
+          (it.author || "站长") + " · " + new Date(it.created_at).toLocaleDateString("zh-CN");
+
+        card.append(title, meta);
+        card.addEventListener("click", () => openPost(it.id));
+        box.append(card);
+      });
+    }
+
+    async function openPost(id) {
+      $("#blogListBox").hidden = true;
+      $("#blogEditor").hidden = true;
+      $("#blogPostBox").hidden = false;
+
+      try {
+        const data = await api("post?id=" + id);
+        const p = data.post;
+        $("#postTitle").textContent = p.title;
+        $("#postMeta").textContent =
+          (p.author || "站长") + " · " + new Date(p.created_at).toLocaleString("zh-CN");
+        const body = $("#postBody");
+        body.textContent = "";
+        String(p.content || "")
+          .split(/\n{2,}/)
+          .forEach((para) => {
+            if (!para.trim()) return;
+            const el = document.createElement("p");
+            el.textContent = para.trim();
+            body.append(el);
+          });
+      } catch (err) {
+        toast(err.message || "读取失败");
+      }
+    }
+
+    async function loadList() {
+      try {
+        const data = await api("posts");
+        $("#blogLoading").hidden = true;
+        $("#blogListBox").hidden = false;
+        renderList(data.items || []);
+      } catch (err) {
+        $("#blogLoading").textContent = "加载失败：" + (err.message || "");
+      }
+    }
+
+    $("#btnBackList").addEventListener("click", showList);
+    $("#btnCancelPost").addEventListener("click", showList);
+
+    $("#btnNewPost").addEventListener("click", () => {
+      $("#blogListBox").hidden = true;
+      $("#blogPostBox").hidden = true;
+      $("#blogEditor").hidden = false;
+      $("#editTitle").value = "";
+      $("#editBody").value = "";
+      $("#editTitle").focus();
+    });
+
+    $("#btnSavePost").addEventListener("click", async () => {
+      const title = $("#editTitle").value.trim();
+      const content = $("#editBody").value.trim();
+      if (!title || !content) return toast("标题和正文都要填");
+
+      const btn = $("#btnSavePost");
+      btn.disabled = true;
+      btn.textContent = "发布中…";
+      try {
+        await api("post", { method: "POST", body: { title, content } });
+        toast("已发布");
+        showList();
+        await loadList();
+      } catch (err) {
+        toast(err.message || "发布失败");
+      } finally {
+        btn.disabled = false;
+        btn.textContent = "发布";
+      }
+    });
+
+    (async () => {
+      try {
+        const { user } = await api("me");
+        if (user) {
+          setUserChip(user.username, user);
+          isAdminUser = Boolean(user.admin);
+          if (isAdminUser) $("#btnNewPost").hidden = false;
+        }
+      } catch {
+        /* 未登录也能看博客 */
+      }
+      loadList();
+    })();
+  }
+
   /* ---------- 启动 ---------- */
 
   document.addEventListener("DOMContentLoaded", () => {
@@ -3092,6 +3321,8 @@
       initHome();
       initQuickShare();
     }
+    if (page === "chat") initChat();
+    if (page === "blog") initBlog();
     if (page === "auth") initAuth();
     if (page === "pan") initPan();
     if (page === "admin") initAdmin();

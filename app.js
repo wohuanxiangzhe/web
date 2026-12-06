@@ -372,7 +372,14 @@
         } else {
           await api("delete", {
             method: "POST",
-            body: { name: it.name, kind: it.kind || "repo", asset_id: it.asset_id, parts: it.parts },
+            body: {
+              name: it.name,
+              path: it.path,
+              kind: it.kind || "repo",
+              asset_id: it.asset_id,
+              parts: it.parts,
+              repo: it.repo || "main",
+            },
           });
         }
         done++;
@@ -1806,6 +1813,7 @@
           method: "POST",
           body: {
           name: item.name,
+          path: item.path,
           kind: item.kind || "repo",
           asset_id: item.asset_id,
           parts: item.parts,

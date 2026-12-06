@@ -540,7 +540,7 @@
 
       pan.user = user;
       pan.admin = Boolean(user.admin);
-      setUserChip(user.username);
+      setUserChip(user.username, user);
 
       const site = await api("site");
       pan.repo = site.repo;
@@ -566,10 +566,18 @@
     });
   }
 
-  function setUserChip(username) {
+  function setUserChip(username, user) {
     $("#userChip").hidden = false;
     $("#userName").textContent = username;
-    $("#userAva").textContent = (username || "幻").charAt(0).toUpperCase();
+    const ava = $("#userAva");
+    if (user && user.avatar && user.id) {
+      const v = localStorage.getItem("pan.avatarVer") || "0";
+      ava.innerHTML = '<img src="/api/avatar?id=' + user.id + "&v=" + v + '" alt="">';
+      ava.classList.add("has-img");
+    } else {
+      ava.innerHTML = '<img src="/avatar.webp" alt="">';
+      ava.classList.add("has-img");
+    }
     $("#btnLogout").hidden = false;
     const loginBtn = $("#btnLogin");
     if (loginBtn) loginBtn.hidden = true;
@@ -1438,6 +1446,38 @@
       prefs.set({ hideReleaseRenameWarn: !chk.checked });
       toast(chk.checked ? "已开启提示" : "已关闭提示");
     });
+
+    const avatarBtn = $("#btnAvatar");
+    const avatarInput = $("#avatarInput");
+    if (avatarBtn && avatarInput) {
+      avatarBtn.addEventListener("click", () => avatarInput.click());
+      avatarInput.addEventListener("change", async () => {
+        const file = avatarInput.files && avatarInput.files[0];
+        if (!file) return;
+        if (file.size > 2 * 1024 * 1024) {
+          toast("头像最大 2MB");
+          return;
+        }
+        avatarBtn.disabled = true;
+        avatarBtn.textContent = "上传中…";
+        try {
+          const fd = new FormData();
+          fd.append("file", file);
+          const data = await api("avatar", { method: "POST", body: fd });
+          localStorage.setItem("pan.avatarVer", String(Date.now()));
+          const ava = $("#userAva");
+          ava.innerHTML = '<img src="' + data.url + '" alt="">';
+          ava.classList.add("has-img");
+          toast("头像已更新");
+        } catch (err) {
+          toast(err.message || "上传失败");
+        } finally {
+          avatarBtn.disabled = false;
+          avatarBtn.textContent = "上传头像";
+          avatarInput.value = "";
+        }
+      });
+    }
 
     const dark = $("#prefDark");
     if (dark) {

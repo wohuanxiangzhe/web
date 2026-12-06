@@ -2256,3 +2256,43 @@ body.dark .msg:not(.mine) .msg-text { background: #1c1c2a; }
 body.dark .room-card { background: var(--surface); }
 body.dark .room-chat { background: linear-gradient(135deg, rgba(8,145,178,.14), rgba(13,148,136,.08)); }
 body.dark .room-icon { background: #1b1b28; }
+
+/* ---------- 聊天室文件选择器 ---------- */
+
+.move-item.on {
+  background: var(--brand-soft);
+  border-color: rgba(8, 145, 178, 0.35);
+}
+
+.cf-picked {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  margin-top: 12px;
+  padding: 10px 13px;
+  border-radius: 10px;
+  background: var(--brand-soft);
+  font-size: 0.82rem;
+  color: var(--ink);
+}
+
+.cf-picked[hidden] { display: none; }
+
+.cf-picked-name { flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+
+.cf-clear {
+  flex: none;
+  width: 22px;
+  height: 22px;
+  border: 0;
+  border-radius: 6px;
+  background: rgba(0, 0, 0, 0.06);
+  color: var(--ink-2);
+  font-size: 1rem;
+  line-height: 1;
+  cursor: pointer;
+}
+
+.cf-actions { display: flex; gap: 10px; margin-top: 14px; }
+.cf-actions .btn { flex: 1; }
+.cf-actions .btn[disabled] { opacity: 0.45; cursor: not-allowed; }

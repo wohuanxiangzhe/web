@@ -1751,6 +1751,122 @@ async function getAvatar(request, env) {
 const QUICK_MAX_BYTES = 50 * 1024 * 1024;
 const QUICK_PER_HOUR = 6;
 
+/* ---------- 聊天室 ---------- */
+
+async function chatList(request, env) {
+  const user = await currentUser(request, env);
+  if (!user) return json({ error: "unauthorized", message: "请先登录" }, 401);
+
+  const since = Number(new URL(request.url).searchParams.get("since")) || 0;
+  const { results } = await env.DB.prepare(
+    `SELECT id, username, content, created_at FROM messages
+      WHERE id > ?1 ORDER BY id ASC LIMIT 100`
+  )
+    .bind(since)
+    .all();
+
+  const items = results || [];
+  return json({
+    ok: true,
+    items,
+    lastId: items.length ? items[items.length - 1].id : since,
+  });
+}
+
+async function chatSend(request, env) {
+  const user = await currentUser(request, env);
+  if (!user) return json({ error: "unauthorized", message: "请先登录" }, 401);
+
+  const body = await request.json().catch(() => null);
+  const content = String(body?.content || "").trim().slice(0, 500);
+  if (!content) return json({ error: "empty", message: "说点什么" }, 400);
+
+  // 10 秒内最多 3 条
+  const since = new Date(Date.now() - 10000).toISOString();
+  const recent = await env.DB.prepare(
+    `SELECT COUNT(*) AS n FROM messages WHERE user_id = ?1 AND created_at > ?2`
+  )
+    .bind(user.id, since)
+    .first();
+  if ((Number(recent?.n) || 0) >= 3) {
+    return json({ error: "rate_limited", message: "发太快了，歇一下" }, 429);
+  }
+
+  const created_at = new Date().toISOString();
+  const res = await env.DB.prepare(
+    `INSERT INTO messages (user_id, username, content, created_at) VALUES (?1, ?2, ?3, ?4)`
+  )
+    .bind(user.id, user.username, content, created_at)
+    .run();
+
+  return json({ ok: true, id: res.meta.last_row_id, username: user.username, content, created_at }, 201);
+}
+
+/* ---------- 博客 ---------- */
+
+async function postList(request, env) {
+  const { results } = await env.DB.prepare(
+    `SELECT id, title, author, created_at FROM posts ORDER BY id DESC LIMIT 50`
+  ).all();
+  return json({ ok: true, items: results || [] });
+}
+
+async function postGet(request, env) {
+  const id = Number(new URL(request.url).searchParams.get("id"));
+  if (!id) return json({ error: "bad_id" }, 400);
+
+  const row = await env.DB.prepare(
+    `SELECT id, title, content, author, created_at, updated_at FROM posts WHERE id = ?1`
+  )
+    .bind(id)
+    .first();
+
+  if (!row) return json({ error: "not_found", message: "文章不存在" }, 404);
+  return json({ ok: true, post: row });
+}
+
+async function postSave(request, env) {
+  const user = await currentUser(request, env);
+  if (!isAdmin(user)) return json({ error: "forbidden", message: "只有站长能写文章" }, 403);
+
+  const body = await request.json().catch(() => null);
+  const id = Number(body?.id) || 0;
+  const title = String(body?.title || "").trim().slice(0, 120);
+  const content = String(body?.content || "").slice(0, 50000);
+  if (!title || !content) return json({ error: "empty", message: "标题和正文都要填" }, 400);
+
+  const now = new Date().toISOString();
+
+  if (id) {
+    await env.DB.prepare(
+      `UPDATE posts SET title = ?1, content = ?2, updated_at = ?3 WHERE id = ?4`
+    )
+      .bind(title, content, now, id)
+      .run();
+    return json({ ok: true, id });
+  }
+
+  const res = await env.DB.prepare(
+    `INSERT INTO posts (title, content, author, created_at) VALUES (?1, ?2, ?3, ?4)`
+  )
+    .bind(title, content, user.username, now)
+    .run();
+
+  return json({ ok: true, id: res.meta.last_row_id }, 201);
+}
+
+async function postDelete(request, env) {
+  const user = await currentUser(request, env);
+  if (!isAdmin(user)) return json({ error: "forbidden" }, 403);
+
+  const body = await request.json().catch(() => null);
+  const id = Number(body?.id);
+  if (!id) return json({ error: "bad_id" }, 400);
+
+  await env.DB.prepare(`DELETE FROM posts WHERE id = ?1`).bind(id).run();
+  return json({ ok: true });
+}
+
 async function quickShare(request, env) {
   const settings = await getSettings(env);
   if (!settings.owner || !settings.token) {
@@ -2971,6 +3087,12 @@ const ROUTES = {
   "POST move": moveItem,
   "POST delete": deleteFile,
   "GET search": searchFiles,
+  "GET chat": chatList,
+  "POST chat": chatSend,
+  "GET posts": postList,
+  "GET post": postGet,
+  "POST post": postSave,
+  "POST post/delete": postDelete,
   "POST quick": quickShare,
   "GET quick/history": quickHistory,
   "POST avatar": uploadAvatar,

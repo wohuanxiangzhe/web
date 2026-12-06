@@ -1,0 +1,55 @@
+<!doctype html>
+<html lang="zh-CN">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<title>聊天室 · 幻想</title>
+<meta name="theme-color" content="#fbfbfd">
+<link rel="icon" href="/avatar.webp" type="image/webp">
+<link rel="manifest" href="/manifest.json">
+<link rel="stylesheet" href="/style.css">
+</head>
+<body data-page="chat">
+
+<header class="nav" id="nav">
+  <a class="brand" href="/"><span class="brand-mark"><img src="/avatar.webp" alt=""></span>幻想</a>
+  <nav class="nav-links">
+    <a href="/">主页</a>
+    <a href="/chat.html">聊天室</a>
+    <a href="/blog.html">博客</a>
+    <a href="/pan.html">资源库</a>
+  </nav>
+  <span class="user-chip" id="userChip" hidden>
+    <span class="ava" id="userAva">幻</span>
+    <span id="userName">—</span>
+  </span>
+  <button class="btn btn-ghost btn-sm" id="btnLogout" type="button" hidden>退出</button>
+</header>
+
+<main class="wrap chat-wrap">
+
+  <div class="state" id="chatGuest" hidden>
+    <b>聊天室要登录才能进</b>
+    <div class="hint"><a class="btn btn-primary" href="/login.html">去登录</a></div>
+  </div>
+
+  <section id="chatBody" hidden>
+    <div class="chat-head">
+      <h2>聊天室</h2>
+      <span class="chat-status" id="chatStatus">连接中…</span>
+    </div>
+
+    <div class="chat-list" id="chatList"></div>
+
+    <div class="chat-input">
+      <input type="text" id="chatInput" maxlength="500" placeholder="说点什么…" autocomplete="off">
+      <button class="btn btn-primary" id="chatSend" type="button">发送</button>
+    </div>
+  </section>
+
+</main>
+
+<div class="toast" id="toast" role="status" aria-live="polite"></div>
+<script src="/app.js" defer></script>
+</body>
+</html>

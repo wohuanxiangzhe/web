@@ -1943,6 +1943,45 @@ async function postDelete(request, env) {
   return json({ ok: true });
 }
 
+const QUICK_STORAGE_LIMIT = 200 * 1024 * 1024; // 200MB 上限
+const QUICK_MAX_COUNT = 120;
+
+async function cleanupQuick(env, settings) {
+  try {
+    // 1. 删已过期的
+    const now = new Date().toISOString();
+    const { results: expired } = await env.DB.prepare(
+      `SELECT token, path FROM shares WHERE kind = 'quick' AND expires_at < ?1 LIMIT 50`
+    )
+      .bind(now)
+      .all();
+
+    for (const r of expired || []) {
+      await deletePath(env, settings, r.path, "cleanup expired");
+      await env.DB.prepare(`DELETE FROM shares WHERE token = ?1`).bind(r.token).run();
+    }
+
+    // 2. 数量超限时删最旧的
+    const count = await env.DB.prepare(
+      `SELECT COUNT(*) AS n FROM shares WHERE kind = 'quick'`
+    ).first();
+
+    const total = Number(count?.n) || 0;
+    if (total <= QUICK_MAX_COUNT) return;
+
+    const { results: old } = await env.DB.prepare(
+      `SELECT token, path FROM shares WHERE kind = 'quick' ORDER BY id ASC LIMIT 40`
+    ).all();
+
+    for (const r of old || []) {
+      await deletePath(env, settings, r.path, "cleanup old");
+      await env.DB.prepare(`DELETE FROM shares WHERE token = ?1`).bind(r.token).run();
+    }
+  } catch {
+    /* 清理失败不影响上传 */
+  }
+}
+
 async function quickShare(request, env) {
   const settings = await getSettings(env);
   if (!settings.owner || !settings.token) {
@@ -1974,6 +2013,8 @@ async function quickShare(request, env) {
     return json({ error: "too_large", message: "免登录单文件最大 50MB" }, 413);
   }
   if (!file.size) return json({ error: "empty_file" }, 400);
+
+  await cleanupQuick(env, settings);
 
   const days = Math.min(Math.max(Number(form.get("days")) || 7, 1), 365);
   const note = String(form.get("note") || "").trim().slice(0, 100);

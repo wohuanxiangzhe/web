@@ -2296,3 +2296,25 @@ body.dark .room-icon { background: #1b1b28; }
 .cf-actions { display: flex; gap: 10px; margin-top: 14px; }
 .cf-actions .btn { flex: 1; }
 .cf-actions .btn[disabled] { opacity: 0.45; cursor: not-allowed; }
+
+/* ---------- 聊天室文件预览 ---------- */
+
+.cp-body { margin-top: 12px; }
+
+.cp-img { display: block; max-width: 100%; max-height: 62vh; margin: 0 auto; border-radius: 12px; object-fit: contain; background: #000; }
+.cp-video { display: block; width: 100%; max-height: 62vh; border-radius: 12px; background: #000; }
+
+.cp-text {
+  margin: 0;
+  padding: 14px;
+  max-height: 60vh;
+  overflow: auto;
+  border-radius: 12px;
+  background: #f7f7fb;
+  font-size: 0.78rem;
+  line-height: 1.65;
+  white-space: pre-wrap;
+  word-break: break-word;
+}
+
+body.dark .cp-text { background: #0f0f18; }

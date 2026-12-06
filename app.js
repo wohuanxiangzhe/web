@@ -139,8 +139,27 @@
 
   function initQuickShare() {
     const fileInput = $("#qsFile");
-    const daysSel = $("#qsDays");
     const noteInput = $("#qsNote");
+    let selectedDays = "7";
+
+    const daysBtn = $("#qsDaysBtn");
+    const daysMenu = $("#qsDaysMenu");
+    if (daysBtn && daysMenu) {
+      const LABELS = { 1: "1 天", 7: "7 天", 30: "30 天", 90: "90 天", 365: "1 年" };
+      daysBtn.addEventListener("click", (e) => {
+        e.stopPropagation();
+        daysMenu.hidden = !daysMenu.hidden;
+      });
+      daysMenu.addEventListener("click", (e) => {
+        const b = e.target.closest("button[data-v]");
+        if (!b) return;
+        selectedDays = b.dataset.v;
+        daysBtn.innerHTML = (LABELS[selectedDays] || "7 天") + ' <span class="caret">▾</span>';
+        [...daysMenu.children].forEach((x) => x.classList.toggle("on", x === b));
+        daysMenu.hidden = true;
+      });
+      document.addEventListener("click", () => { daysMenu.hidden = true; });
+    }
     const goBtn = $("#qsGo");
     const result = $("#qsResult");
     const history = $("#qsHistory");
@@ -211,7 +230,7 @@
       try {
         const fd = new FormData();
         fd.append("file", file);
-        fd.append("days", daysSel.value);
+        fd.append("days", selectedDays);
         fd.append("note", noteInput.value);
         fd.append("key", ownerKey);
 

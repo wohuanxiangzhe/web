@@ -1748,6 +1748,106 @@ async function getAvatar(request, env) {
   });
 }
 
+const QUICK_MAX_BYTES = 50 * 1024 * 1024;
+const QUICK_PER_HOUR = 6;
+
+async function quickShare(request, env) {
+  const settings = await getSettings(env);
+  if (!settings.owner || !settings.token) {
+    return json({ error: "no_write", message: "站长还没配置可写仓库" }, 400);
+  }
+
+  const clientIp = await ipHash(request);
+  const oneHourAgo = new Date(Date.now() - 3600e3).toISOString();
+  const recent = await env.DB.prepare(
+    `SELECT COUNT(*) AS n FROM quick_log WHERE ip_hash = ?1 AND created_at > ?2`
+  )
+    .bind(clientIp, oneHourAgo)
+    .first();
+
+  if ((Number(recent?.n) || 0) >= QUICK_PER_HOUR) {
+    return json({ error: "rate_limited", message: "每小时最多 " + QUICK_PER_HOUR + " 次，稍后再试" }, 429);
+  }
+
+  let form;
+  try {
+    form = await request.formData();
+  } catch {
+    return json({ error: "bad_form" }, 400);
+  }
+
+  const file = form.get("file");
+  if (!file || typeof file === "string") return json({ error: "no_file" }, 400);
+  if (file.size > QUICK_MAX_BYTES) {
+    return json({ error: "too_large", message: "免登录单文件最大 50MB" }, 413);
+  }
+  if (!file.size) return json({ error: "empty_file" }, 400);
+
+  const days = Math.min(Math.max(Number(form.get("days")) || 7, 1), 365);
+  const note = String(form.get("note") || "").trim().slice(0, 100);
+  const name = safeName(file.name || "file");
+  const token = randomHex(9);
+  const ownerKey = String(form.get("key") || "").trim().slice(0, 64) || randomHex(16);
+  const path = `_quick/${token}/${name}`;
+
+  const content = await toBase64(file);
+  const put = await putContent(env, settings, path, content, `quick share ${name}`);
+  if (!put.ok) return json({ error: "upload_failed", status: put.status }, 502);
+
+  const now = Date.now();
+  await env.DB.prepare(
+    `INSERT INTO shares (token, user_id, path, name, size, created_at, expires_at, kind, asset_id, code, note, owner_key)
+     VALUES (?1, 0, ?2, ?3, ?4, ?5, ?6, 'quick', NULL, NULL, ?7, ?8)`
+  )
+    .bind(
+      token, path, name, file.size,
+      new Date(now).toISOString(),
+      new Date(now + days * 86400e3).toISOString(),
+      note || null,
+      ownerKey
+    )
+    .run();
+
+  await env.DB.prepare(`INSERT INTO quick_log (ip_hash, created_at) VALUES (?1, ?2)`)
+    .bind(clientIp, new Date(now).toISOString())
+    .run();
+
+  return json({
+    ok: true,
+    token,
+    url: `/s/${token}`,
+    key: ownerKey,
+    name,
+    size: file.size,
+    days,
+  }, 201);
+}
+
+async function quickHistory(request, env) {
+  const key = String(new URL(request.url).searchParams.get("key") || "").trim();
+  if (!key) return json({ error: "bad_key" }, 400);
+
+  const { results } = await env.DB.prepare(
+    `SELECT token, name, size, created_at, expires_at, note
+       FROM shares WHERE owner_key = ?1 ORDER BY id DESC LIMIT 100`
+  )
+    .bind(key)
+    .all();
+
+  const now = Date.now();
+  const items = (results || []).map((r) => ({
+    token: r.token,
+    name: r.name,
+    size: r.size,
+    note: r.note,
+    created_at: r.created_at,
+    expires_at: r.expires_at,
+    expired: r.expires_at ? new Date(r.expires_at).getTime() < now : false,
+  }));
+
+  return json({ ok: true, items });
+}
+
 async function listMyShares(request, env) {
   const user = await currentUser(request, env);
   if (!user) return json({ error: "unauthorized" }, 401);
@@ -2871,6 +2971,8 @@ const ROUTES = {
   "POST move": moveItem,
   "POST delete": deleteFile,
   "GET search": searchFiles,
+  "POST quick": quickShare,
+  "GET quick/history": quickHistory,
   "POST avatar": uploadAvatar,
   "GET avatar": getAvatar,
   "GET trash": listTrash,

@@ -3175,29 +3175,55 @@
         let f = null;
         try { f = JSON.parse(item.content.slice(6)); } catch { f = null; }
         if (f && f.name) {
-          text = document.createElement("div");
-          text.className = "msg-file";
-          const icon = document.createElement("span");
-          icon.className = "mf-icon";
-          icon.textContent = (f.name.split(".").pop() || "F").slice(0, 4).toUpperCase();
-          const nm = document.createElement("span");
-          nm.className = "mf-name";
-          nm.textContent = f.name;
-          const sz = document.createElement("span");
-          sz.className = "mf-size";
-          sz.textContent = humanSize(f.size || 0);
-          const dl = document.createElement("a");
-          dl.className = "mf-dl";
-          dl.textContent = "下载";
-          dl.href = "/api/raw?path=" + encodeURIComponent(f.path) + (f.kind === "backup" ? "&repo=backup" : "");
-          dl.target = "_blank";
-          dl.rel = "noopener";
-          text.append(icon, nm, sz, dl);
-          text.addEventListener("click", (e) => {
-            if (e.target === dl) return;
-            previewChatFile(f);
-          });
-          text.style.cursor = "pointer";
+          const ext = (f.name.split(".").pop() || "").toLowerCase();
+          const rawUrl =
+            "/api/raw?path=" + encodeURIComponent(f.path) +
+            (f.kind === "backup" ? "&repo=backup" : "") + "&inline=1";
+
+          if (/^(png|jpe?g|gif|webp|svg|bmp|avif)$/.test(ext)) {
+            // 图片直接显示，点击看大图
+            text = document.createElement("div");
+            text.className = "msg-img";
+            const pic = document.createElement("img");
+            pic.src = rawUrl;
+            pic.alt = f.name;
+            pic.loading = "lazy";
+            pic.addEventListener("click", () => previewChatFile(f));
+            text.append(pic);
+          } else if (/^(mp4|webm|mov|m4v)$/.test(ext)) {
+            text = document.createElement("div");
+            text.className = "msg-vid";
+            const vd = document.createElement("video");
+            vd.src = rawUrl;
+            vd.preload = "metadata";
+            vd.playsInline = true;
+            vd.addEventListener("click", () => previewChatFile(f));
+            text.append(vd);
+          } else {
+            text = document.createElement("div");
+            text.className = "msg-file";
+            const icon = document.createElement("span");
+            icon.className = "mf-icon";
+            icon.textContent = (ext || "F").slice(0, 4).toUpperCase();
+            const nm = document.createElement("span");
+            nm.className = "mf-name";
+            nm.textContent = f.name;
+            const sz = document.createElement("span");
+            sz.className = "mf-size";
+            sz.textContent = humanSize(f.size || 0);
+            const dl = document.createElement("a");
+            dl.className = "mf-dl";
+            dl.textContent = "下载";
+            dl.href = rawUrl.replace("&inline=1", "&dl=1");
+            dl.target = "_blank";
+            dl.rel = "noopener";
+            text.append(icon, nm, sz, dl);
+            text.addEventListener("click", (e) => {
+              if (e.target === dl) return;
+              previewChatFile(f);
+            });
+            text.style.cursor = "pointer";
+          }
         }
       }
 

@@ -3219,9 +3219,12 @@
         if (items.length) {
           const empty = list.querySelector(".chat-empty");
           if (empty) empty.remove();
+
+          // 用户翻历史时不要强行拉回底部
+          const nearBottom = list.scrollHeight - list.scrollTop - list.clientHeight < 80;
           items.forEach(append);
           lastId = data.lastId || lastId;
-          list.scrollTop = list.scrollHeight;
+          if (nearBottom) list.scrollTop = list.scrollHeight;
         }
         $("#chatStatus").textContent = "在线 · 每 3 秒刷新";
       } catch (err) {

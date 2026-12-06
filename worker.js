@@ -1570,22 +1570,22 @@ function sharePageHtml(row, dir, items) {
 body{margin:0;background:#fbfbfd;color:#12121a;font-family:-apple-system,BlinkMacSystemFont,"PingFang SC","Noto Sans SC","Microsoft YaHei",sans-serif;line-height:1.6;-webkit-font-smoothing:antialiased}
 body::before{content:"";position:fixed;inset:-30% -20% auto -20%;height:80vh;pointer-events:none;background:radial-gradient(40vw 40vw at 20% 0%,rgba(99,102,241,.12),transparent 62%),radial-gradient(34vw 34vw at 85% 8%,rgba(6,182,212,.1),transparent 62%)}
 .wrap{position:relative;max-width:720px;margin:0 auto;padding:28px 16px 60px}
-.brand{display:inline-flex;align-items:center;gap:8px;font-weight:800;font-size:.92rem;letter-spacing:.04em;color:#4f46e5}
-.mark{width:26px;height:26px;border-radius:8px;background:linear-gradient(120deg,#6366f1,#06b6d4);color:#fff;display:grid;place-items:center;font-size:.76rem}
+.brand{display:inline-flex;align-items:center;gap:8px;font-weight:800;font-size:.92rem;letter-spacing:.04em;color:#0e7490}
+.mark{width:26px;height:26px;border-radius:8px;background:linear-gradient(120deg,#0891b2,#06b6d4);color:#fff;display:grid;place-items:center;font-size:.76rem}
 h1{font-size:1.5rem;margin:20px 0 6px;letter-spacing:-.02em;word-break:break-all}
 .sub{margin:0 0 20px;color:#8a8a9e;font-size:.84rem}
 .crumbs{font-size:.84rem;color:#8a8a9e;margin-bottom:12px}
-.crumbs a{color:#4f46e5;text-decoration:none}
+.crumbs a{color:#0e7490;text-decoration:none}
 .crumbs .sep{margin:0 6px;opacity:.5}
 .list{background:#fff;border:1px solid #e8e8f0;border-radius:16px;overflow:hidden;box-shadow:0 4px 12px -2px rgba(16,16,40,.06)}
 .item{display:flex;align-items:center;gap:12px;padding:13px 16px;border-bottom:1px solid #e8e8f0;text-decoration:none;color:inherit;transition:background .15s}
 .item:last-child{border-bottom:0}
 .item:hover{background:#fafaff}
-.badge{flex:none;width:38px;height:38px;border-radius:10px;background:linear-gradient(135deg,#6366f1,#06b6d4);color:#fff;display:grid;place-items:center;font-size:.56rem;font-weight:800;letter-spacing:.03em}
+.badge{flex:none;width:38px;height:38px;border-radius:10px;background:linear-gradient(135deg,#0891b2,#06b6d4);color:#fff;display:grid;place-items:center;font-size:.56rem;font-weight:800;letter-spacing:.03em}
 .info{flex:1;min-width:0;display:flex;flex-direction:column}
 .info b{font-size:.92rem;font-weight:500;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
 .info i{font-size:.74rem;color:#8a8a9e;font-style:normal;margin-top:1px}
-.act{flex:none;font-size:.82rem;color:#4f46e5;font-weight:600}
+.act{flex:none;font-size:.82rem;color:#0e7490;font-weight:600}
 .empty{padding:50px 20px;text-align:center;color:#8a8a9e;font-size:.88rem}
 .foot{margin-top:22px;text-align:center;color:#b4b4c4;font-size:.74rem}
 </style></head>
@@ -1755,12 +1755,12 @@ function shareCodePage(row, error) {
 body{margin:0;min-height:100vh;display:grid;place-items:center;background:#fbfbfd;color:#12121a;font-family:-apple-system,BlinkMacSystemFont,"PingFang SC","Noto Sans SC","Microsoft YaHei",sans-serif}
 body::before{content:"";position:fixed;inset:-30% -20% auto -20%;height:80vh;pointer-events:none;background:radial-gradient(40vw 40vw at 20% 0%,rgba(99,102,241,.12),transparent 62%),radial-gradient(34vw 34vw at 85% 8%,rgba(6,182,212,.1),transparent 62%)}
 .card{position:relative;width:min(380px,calc(100vw - 32px));background:#fff;border:1px solid #e8e8f0;border-radius:20px;padding:28px 24px;box-shadow:0 24px 60px -24px rgba(16,16,40,.22);text-align:center}
-.mark{width:44px;height:44px;border-radius:13px;margin:0 auto 16px;background:linear-gradient(120deg,#6366f1,#06b6d4);color:#fff;display:grid;place-items:center;font-weight:800}
+.mark{width:44px;height:44px;border-radius:13px;margin:0 auto 16px;background:linear-gradient(120deg,#0891b2,#06b6d4);color:#fff;display:grid;place-items:center;font-weight:800}
 h1{font-size:1.1rem;margin:0 0 6px;word-break:break-all}
 p.sub{margin:0 0 18px;color:#8a8a9e;font-size:.84rem}
 input{width:100%;padding:12px 14px;border:1px solid #dcdce8;border-radius:12px;font-size:1rem;text-align:center;letter-spacing:.2em;outline:none;background:#fcfcfe}
-input:focus{border-color:#4f46e5;box-shadow:0 0 0 3px rgba(79,70,229,.14)}
-button{width:100%;margin-top:12px;padding:12px;border:0;border-radius:12px;background:#4f46e5;color:#fff;font-size:.95rem;font-weight:600;cursor:pointer}
+input:focus{border-color:#0e7490;box-shadow:0 0 0 3px rgba(79,70,229,.14)}
+button{width:100%;margin-top:12px;padding:12px;border:0;border-radius:12px;background:#0e7490;color:#fff;font-size:.95rem;font-weight:600;cursor:pointer}
 .err{color:#dc2626;font-size:.84rem;margin:0 0 12px}
 </style></head>
 <body><div class="card">
@@ -1799,19 +1799,19 @@ function multiSharePage(row, items) {
 body{margin:0;background:#fbfbfd;color:#12121a;font-family:-apple-system,BlinkMacSystemFont,"PingFang SC","Noto Sans SC","Microsoft YaHei",sans-serif;line-height:1.6}
 body::before{content:"";position:fixed;inset:-30% -20% auto -20%;height:80vh;pointer-events:none;background:radial-gradient(40vw 40vw at 20% 0%,rgba(99,102,241,.12),transparent 62%),radial-gradient(34vw 34vw at 85% 8%,rgba(6,182,212,.1),transparent 62%)}
 .wrap{position:relative;max-width:720px;margin:0 auto;padding:28px 16px 60px}
-.brand{display:inline-flex;align-items:center;gap:8px;font-weight:800;font-size:.92rem;letter-spacing:.04em;color:#4f46e5}
-.mark{width:26px;height:26px;border-radius:8px;background:linear-gradient(120deg,#6366f1,#06b6d4);color:#fff;display:grid;place-items:center;font-size:.76rem}
+.brand{display:inline-flex;align-items:center;gap:8px;font-weight:800;font-size:.92rem;letter-spacing:.04em;color:#0e7490}
+.mark{width:26px;height:26px;border-radius:8px;background:linear-gradient(120deg,#0891b2,#06b6d4);color:#fff;display:grid;place-items:center;font-size:.76rem}
 h1{font-size:1.4rem;margin:18px 0 6px;letter-spacing:-.02em}
 .sub{margin:0 0 18px;color:#8a8a9e;font-size:.84rem}
 .list{background:#fff;border:1px solid #e8e8f0;border-radius:16px;overflow:hidden;box-shadow:0 4px 12px -2px rgba(16,16,40,.06)}
 .item{display:flex;align-items:center;gap:12px;padding:13px 16px;border-bottom:1px solid #e8e8f0;text-decoration:none;color:inherit}
 .item:last-child{border-bottom:0}
 .item:hover{background:#fafaff}
-.badge{flex:none;width:38px;height:38px;border-radius:10px;background:linear-gradient(135deg,#6366f1,#06b6d4);color:#fff;display:grid;place-items:center;font-size:.56rem;font-weight:800}
+.badge{flex:none;width:38px;height:38px;border-radius:10px;background:linear-gradient(135deg,#0891b2,#06b6d4);color:#fff;display:grid;place-items:center;font-size:.56rem;font-weight:800}
 .info{flex:1;min-width:0;display:flex;flex-direction:column}
 .info b{font-size:.92rem;font-weight:500;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
 .info i{font-size:.74rem;color:#8a8a9e;font-style:normal}
-.act{flex:none;font-size:.82rem;color:#4f46e5;font-weight:600}
+.act{flex:none;font-size:.82rem;color:#0e7490;font-weight:600}
 .foot{margin-top:22px;text-align:center;color:#b4b4c4;font-size:.74rem}
 </style></head>
 <body><div class="wrap">
@@ -2144,8 +2144,8 @@ async function fileSharePage(env, settings, row) {
 body{margin:0;background:#fbfbfd;color:#12121a;font-family:-apple-system,BlinkMacSystemFont,"PingFang SC","Noto Sans SC","Microsoft YaHei",sans-serif;line-height:1.6}
 body::before{content:"";position:fixed;inset:-30% -20% auto -20%;height:80vh;pointer-events:none;background:radial-gradient(40vw 40vw at 20% 0%,rgba(99,102,241,.12),transparent 62%),radial-gradient(34vw 34vw at 85% 8%,rgba(6,182,212,.1),transparent 62%)}
 .wrap{position:relative;max-width:760px;margin:0 auto;padding:28px 16px 60px}
-.brand{display:inline-flex;align-items:center;gap:8px;font-weight:800;font-size:.92rem;letter-spacing:.04em;color:#4f46e5}
-.mark{width:26px;height:26px;border-radius:8px;background:linear-gradient(120deg,#6366f1,#06b6d4);color:#fff;display:grid;place-items:center;font-size:.76rem}
+.brand{display:inline-flex;align-items:center;gap:8px;font-weight:800;font-size:.92rem;letter-spacing:.04em;color:#0e7490}
+.mark{width:26px;height:26px;border-radius:8px;background:linear-gradient(120deg,#0891b2,#06b6d4);color:#fff;display:grid;place-items:center;font-size:.76rem}
 h1{font-size:1.35rem;margin:18px 0 6px;letter-spacing:-.02em;word-break:break-all}
 .sub{margin:0 0 18px;color:#8a8a9e;font-size:.84rem}
 .card{background:#fff;border:1px solid #e8e8f0;border-radius:16px;overflow:hidden;box-shadow:0 4px 12px -2px rgba(16,16,40,.06)}
@@ -2179,7 +2179,7 @@ h1{font-size:1.35rem;margin:18px 0 6px;letter-spacing:-.02em;word-break:break-al
 pre.pv{padding:16px;font-size:.82rem;line-height:1.7;white-space:pre-wrap;word-break:break-word;max-height:70vh;overflow:auto;text-align:left}
 .actions{padding:16px;display:flex;gap:10px}
 .btn{flex:1;display:flex;align-items:center;justify-content:center;gap:8px;padding:13px;border-radius:12px;text-decoration:none;font-size:.92rem;font-weight:600}
-.btn-main{background:#4f46e5;color:#fff}
+.btn-main{background:#0e7490;color:#fff}
 .btn-ghost{background:#f3f3f9;color:#4b4b5c}
 .foot{margin-top:20px;text-align:center;color:#b4b4c4;font-size:.74rem}
 </style></head>

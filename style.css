@@ -2053,3 +2053,49 @@ body.dark .qs-tip {
   border-color: rgba(253, 230, 138, 0.25);
   color: #fbbf24;
 }
+
+/* ---------- 聊天室：自己消息右对齐 + 撤回 ---------- */
+
+.msg.mine {
+  flex-direction: row-reverse;
+}
+
+.msg.mine .msg-body {
+  text-align: right;
+}
+
+.msg.mine .msg-top {
+  flex-direction: row-reverse;
+}
+
+.msg.mine .msg-text {
+  background: var(--brand-soft);
+  color: var(--ink);
+  border-radius: 14px 4px 14px 14px;
+  padding: 8px 12px;
+  display: inline-block;
+  text-align: left;
+}
+
+.msg:not(.mine) .msg-text {
+  background: #f4f4f9;
+  border-radius: 4px 14px 14px 14px;
+  padding: 8px 12px;
+  display: inline-block;
+}
+
+.msg-recall {
+  border: 0;
+  background: none;
+  color: var(--ink-3);
+  font-size: 0.68rem;
+  cursor: pointer;
+  padding: 0 2px;
+  opacity: 0;
+  transition: opacity 0.2s;
+}
+
+.msg:hover .msg-recall { opacity: 1; }
+.msg-recall:hover { color: var(--danger); }
+
+body.dark .msg:not(.mine) .msg-text { background: #1c1c2a; }

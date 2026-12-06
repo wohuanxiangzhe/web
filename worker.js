@@ -1819,21 +1819,67 @@ async function chatList(request, env) {
   const settings = await getSettings(env);
   if (!settings.owner) return json({ error: "no_repo" }, 400);
 
-  const since = Number(new URL(request.url).searchParams.get("since")) || 0;
+  const url = new URL(request.url);
+  const since = Number(url.searchParams.get("since")) || 0;
+  const before = Number(url.searchParams.get("before")) || 0;
+  const q = String(url.searchParams.get("q") || "").trim().toLowerCase();
 
-  let items = [];
+  let all = [];
   try {
     const data = await readChatFile(env, settings);
-    items = data.items.filter((m) => Number(m.id) > since).slice(0, 100);
+    all = data.items;
   } catch {
     return json({ error: "read_failed", message: "聊天记录读取失败" }, 502);
   }
 
+  // 搜索
+  if (q) {
+    const hits = all
+      .filter((m) => String(m.content || "").toLowerCase().includes(q) && !String(m.content).startsWith("[file]") && !String(m.content).startsWith("[sticker]"))
+      .slice(-100)
+      .reverse();
+    return json({ ok: true, items: hits, lastId: since, hasMore: false, search: true });
+  }
+
+  // 翻历史：取 before 之前最近 50 条
+  if (before) {
+    const older = all.filter((m) => Number(m.id) < before).slice(-50);
+    return json({ ok: true, items: older, lastId: since, hasMore: all.some((m) => Number(m.id) < (older[0]?.id || before)) });
+  }
+
+  // 增量
+  const items = all.filter((m) => Number(m.id) > since).slice(0, 100);
   return json({
     ok: true,
     items,
     lastId: items.length ? items[items.length - 1].id : since,
+    hasMore: all.length > items.length,
   });
+}
+
+async function chatOnline(request, env) {
+  const user = await currentUser(request, env);
+  if (!user) return json({ error: "unauthorized" }, 401);
+
+  const fiveMinAgo = new Date(Date.now() - 5 * 60 * 1000).toISOString();
+  const row = await env.DB.prepare(
+    `SELECT COUNT(*) AS n FROM users WHERE last_seen > ?1 AND banned = 0`
+  )
+    .bind(fiveMinAgo)
+    .first();
+
+  return json({ ok: true, online: Number(row?.n) || 0 });
+}
+
+async function chatUsers(request, env) {
+  const user = await currentUser(request, env);
+  if (!user) return json({ error: "unauthorized" }, 401);
+
+  const { results } = await env.DB.prepare(
+    `SELECT username FROM users WHERE banned = 0 ORDER BY username ASC LIMIT 50`
+  ).all();
+
+  return json({ ok: true, users: (results || []).map((r) => r.username) });
 }
 
 async function chatSend(request, env) {
@@ -3318,6 +3364,8 @@ const ROUTES = {
   "POST delete": deleteFile,
   "GET search": searchFiles,
   "GET chat": chatList,
+  "GET chat/online": chatOnline,
+  "GET chat/users": chatUsers,
   "POST chat": chatSend,
   "POST chat/delete": chatDelete,
   "POST sticker": uploadSticker,

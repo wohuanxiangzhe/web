@@ -724,7 +724,8 @@ async function listFiles(request, env) {
           it.name !== TRASH_DIR &&
           it.name !== "_avatars" &&
           it.name !== "_chat" &&
-          it.name !== "_quick"
+          it.name !== "_quick" &&
+          it.name !== STICKER_DIR
       )
       .map((it) => ({
         name: it.name,
@@ -1671,7 +1672,8 @@ async function renderFolderShare(env, settings, row, dir) {
           it.name !== TRASH_DIR &&
           it.name !== "_avatars" &&
           it.name !== "_chat" &&
-          it.name !== "_quick"
+          it.name !== "_quick" &&
+          it.name !== STICKER_DIR
       )
       .sort((a, b) => (a.type === b.type ? a.name.localeCompare(b.name, "zh-CN") : a.type === "dir" ? -1 : 1));
   }
@@ -1876,6 +1878,87 @@ async function chatSend(request, env) {
   }
 
   return json({ error: "write_failed", message: "发送失败，重试一下" }, 502);
+}
+
+const STICKER_DIR = "_stickers";
+
+async function uploadSticker(request, env) {
+  const user = await currentUser(request, env);
+  if (!user) return json({ error: "unauthorized", message: "请先登录" }, 401);
+
+  const settings = await getSettings(env);
+  if (!settings.owner || !settings.token) return json({ error: "no_write" }, 400);
+
+  let form;
+  try {
+    form = await request.formData();
+  } catch {
+    return json({ error: "bad_form" }, 400);
+  }
+
+  const file = form.get("file");
+  if (!file || typeof file === "string") return json({ error: "no_file" }, 400);
+  if (file.size > 512 * 1024) return json({ error: "too_large", message: "表情最大 512KB" }, 413);
+
+  const ext = (String(file.name || "png").split(".").pop() || "png")
+    .toLowerCase()
+    .replace(/[^a-z0-9]/g, "")
+    .slice(0, 4) || "png";
+  const name = `s_${Date.now()}_${Math.random().toString(36).slice(2, 6)}.${ext}`;
+  const path = `${STICKER_DIR}/${userDir(user)}/${name}`;
+
+  const content = await toBase64(file);
+  const put = await putContent(env, settings, path, content, `sticker ${name}`);
+  if (!put.ok) return json({ error: "upload_failed", status: put.status }, 502);
+
+  return json({ ok: true, name }, 201);
+}
+
+async function listStickers(request, env) {
+  const user = await currentUser(request, env);
+  if (!user) return json({ error: "unauthorized" }, 401);
+
+  const settings = await getSettings(env);
+  if (!settings.owner) return json({ ok: true, items: [] });
+
+  const dir = `${STICKER_DIR}/${userDir(user)}`;
+  const res = await fetch(githubContentsUrl(settings.owner, settings.name, settings.branch, dir), {
+    headers: githubHeaders(settings.token),
+  });
+
+  if (res.status === 404) return json({ ok: true, items: [] });
+  if (!res.ok) return json({ ok: true, items: [] });
+
+  const list = await res.json();
+  const items = (Array.isArray(list) ? list : [])
+    .filter((f) => f.type === "file")
+    .map((f) => ({ name: f.name }));
+
+  return json({ ok: true, items });
+}
+
+async function getSticker(request, env) {
+  const user = await currentUser(request, env);
+  if (!user) return json({ error: "unauthorized" }, 401);
+
+  const settings = await getSettings(env);
+  if (!settings.owner) return json({ error: "no_repo" }, 400);
+
+  const name = safeName(new URL(request.url).searchParams.get("name") || "");
+  if (!name) return json({ error: "bad_name" }, 400);
+
+  const path = `${STICKER_DIR}/${userDir(user)}/${name}`;
+  const raw = await fetch(githubRawUrl(settings.owner, settings.name, settings.branch, path), {
+    headers: githubHeaders(settings.token),
+  });
+  if (!raw.ok) return json({ error: "not_found" }, 404);
+
+  return new Response(raw.body, {
+    headers: {
+      "Content-Type": guessMime(name, "image/png"),
+      "Cache-Control": "private, max-age=3600",
+    },
+  });
 }
 
 async function chatDelete(request, env) {
@@ -3237,6 +3320,9 @@ const ROUTES = {
   "GET chat": chatList,
   "POST chat": chatSend,
   "POST chat/delete": chatDelete,
+  "POST sticker": uploadSticker,
+  "GET stickers": listStickers,
+  "GET sticker": getSticker,
   "GET posts": postList,
   "GET post": postGet,
   "POST post": postSave,

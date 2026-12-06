@@ -3458,6 +3458,51 @@
       }
     }
 
+    const mediaBtn = $("#btnMedia");
+    const mediaInput = $("#chatMediaInput");
+
+    async function sendMediaFile(file) {
+      if (!file) return;
+      if (file.size > 50 * 1024 * 1024) {
+        toast("聊天室图片/视频最大 50MB，更大的走资源库");
+        return;
+      }
+
+      toast("上传中…");
+      try {
+        const fd = new FormData();
+        fd.append("file", file);
+        fd.append("dir", "");
+
+        const up = await api("upload", { method: "POST", body: fd });
+        const payload = "[file]" + JSON.stringify({
+          name: up.name || file.name,
+          path: up.name || file.name,
+          size: up.size || file.size,
+          kind: "repo",
+        });
+
+        const msg = await api("chat", { method: "POST", body: { content: payload } });
+        if (msg && msg.id) {
+          append({ id: msg.id, username: msg.username, content: msg.content, created_at: msg.created_at });
+          lastId = Math.max(lastId, Number(msg.id));
+          list.scrollTop = list.scrollHeight;
+        }
+        toast("已发送");
+      } catch (err) {
+        toast(err.message || "发送失败");
+      }
+    }
+
+    if (mediaBtn && mediaInput) {
+      mediaBtn.addEventListener("click", () => mediaInput.click());
+      mediaInput.addEventListener("change", async () => {
+        const file = mediaInput.files && mediaInput.files[0];
+        mediaInput.value = "";
+        await sendMediaFile(file);
+      });
+    }
+
     const cpModal = $("#chatPreview");
     if (cpModal) {
       const closeCp = () => {

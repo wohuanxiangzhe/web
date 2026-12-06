@@ -3144,9 +3144,37 @@
         top.append(name, time);
       }
 
-      const text = document.createElement("p");
-      text.className = "msg-text";
-      text.textContent = item.content;
+      let text;
+      if (String(item.content).startsWith("[file]")) {
+        let f = null;
+        try { f = JSON.parse(item.content.slice(6)); } catch { f = null; }
+        if (f && f.name) {
+          text = document.createElement("div");
+          text.className = "msg-file";
+          const icon = document.createElement("span");
+          icon.className = "mf-icon";
+          icon.textContent = (f.name.split(".").pop() || "F").slice(0, 4).toUpperCase();
+          const nm = document.createElement("span");
+          nm.className = "mf-name";
+          nm.textContent = f.name;
+          const sz = document.createElement("span");
+          sz.className = "mf-size";
+          sz.textContent = humanSize(f.size || 0);
+          const dl = document.createElement("a");
+          dl.className = "mf-dl";
+          dl.textContent = "下载";
+          dl.href = "/api/raw?path=" + encodeURIComponent(f.path) + (f.kind === "backup" ? "&repo=backup" : "");
+          dl.target = "_blank";
+          dl.rel = "noopener";
+          text.append(icon, nm, sz, dl);
+        }
+      }
+
+      if (!text) {
+        text = document.createElement("p");
+        text.className = "msg-text";
+        text.textContent = item.content;
+      }
 
       body.append(top, text);
       row.append(ava, body);
@@ -3197,6 +3225,102 @@
     input.addEventListener("keydown", (e) => {
       if (e.key === "Enter") sendMsg();
     });
+
+    // 发网盘文件
+    const fileBtn = $("#btnFile");
+    const fileModal = $("#chatFileModal");
+    const fileList = $("#cfList");
+
+    async function openFilePicker() {
+      fileModal.hidden = false;
+      fileList.textContent = "加载中…";
+      try {
+        const data = await api("files?path=");
+        const items = (data.items || []).filter((it) => it.type === "file").slice(0, 60);
+        fileList.textContent = "";
+        $("#cfSub").textContent = items.length ? "共 " + items.length + " 个文件" : "网盘里没有文件";
+
+        if (!items.length) {
+          const empty = document.createElement("div");
+          empty.className = "state";
+          empty.style.padding = "26px 10px";
+          empty.textContent = "先往网盘里传点东西";
+          fileList.append(empty);
+          return;
+        }
+
+        items.forEach((it) => {
+          const row = document.createElement("div");
+          row.className = "move-item";
+          const nm = document.createElement("span");
+          nm.style.flex = "1";
+          nm.textContent = it.name;
+          const sz = document.createElement("span");
+          sz.style.cssText = "font-size:.72rem;color:var(--ink-3)";
+          sz.textContent = humanSize(it.size);
+          row.append(nm, sz);
+          row.addEventListener("click", async () => {
+            fileModal.hidden = true;
+            await sendFileMessage(it);
+          });
+          fileList.append(row);
+        });
+      } catch (err) {
+        fileList.textContent = err.message || "读取失败";
+      }
+    }
+
+    async function sendFileMessage(it) {
+      const payload = "[file]" + JSON.stringify({
+        name: it.name,
+        path: it.path,
+        size: it.size,
+        kind: it.kind || "repo",
+      });
+      try {
+        const msg = await api("chat", { method: "POST", body: { content: payload } });
+        if (msg && msg.id) {
+          append({ id: msg.id, username: msg.username, content: msg.content, created_at: msg.created_at });
+          lastId = Math.max(lastId, Number(msg.id));
+          list.scrollTop = list.scrollHeight;
+        }
+        toast("已发送");
+      } catch (err) {
+        toast(err.message || "发送失败");
+      }
+    }
+
+    if (fileBtn && fileModal) {
+      fileBtn.addEventListener("click", openFilePicker);
+      $("#cfClose").addEventListener("click", () => { fileModal.hidden = true; });
+      fileModal.addEventListener("click", (e) => { if (e.target === fileModal) fileModal.hidden = true; });
+    }
+
+    const EMOJIS = ["😀","😂","🤣","😊","😍","🤔","😅","😭","😡","👍","👎","🙏","🎉","🔥","💯","❤️","✨","😴","🤯","🥳","😎","🤝","👀","💡","✅","❌","⚡","🌙","☀️","🍀"];
+    const panel = $("#emojiPanel");
+    if (panel) {
+      EMOJIS.forEach((em) => {
+        const b = document.createElement("button");
+        b.type = "button";
+        b.textContent = em;
+        b.addEventListener("click", () => {
+          input.value += em;
+          input.focus();
+        });
+        panel.append(b);
+      });
+
+      const btnEmoji = $("#btnEmoji");
+      if (btnEmoji) {
+        btnEmoji.addEventListener("click", (e) => {
+          e.stopPropagation();
+          panel.hidden = !panel.hidden;
+        });
+        document.addEventListener("click", (e) => {
+          if (!panel.contains(e.target) && e.target !== btnEmoji) panel.hidden = true;
+        });
+      }
+    }
 
     (async () => {
       try {

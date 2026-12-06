@@ -1115,8 +1115,16 @@
 
     if (IMG_RE.test(item.name)) {
       const img = document.createElement("img");
-      img.src = inlineUrl(item);
       img.alt = item.name;
+      img.src = inlineUrl(item);
+      img.addEventListener("error", () => {
+        if (img.dataset.fb) {
+          box.textContent = "图片加载失败：文件可能刚上传还没缓存，或者已被删除。";
+          return;
+        }
+        img.dataset.fb = "1";
+        img.src = proxyUrl(item, true) + "&t=" + Date.now();
+      });
       box.append(img);
     } else if (VID_RE.test(item.name)) {
       const player = document.createElement("div");
@@ -2165,6 +2173,11 @@
       thumb.alt = "";
       thumb.style.cssText = "width:100%;height:100%;object-fit:cover;display:block";
       thumb.addEventListener("error", () => {
+        if (!thumb.dataset.fb) {
+          thumb.dataset.fb = "1";
+          thumb.src = proxyUrl(item, true) + "&t=" + Date.now();
+          return;
+        }
         badge.textContent = label;
         badge.style.background = "linear-gradient(135deg," + colors + ")";
       });

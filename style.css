@@ -2372,3 +2372,29 @@ body.dark .cp-text { background: #0f0f18; }
   display: flex;
   justify-content: flex-start;
 }
+
+/* 聊天室图片/视频消息 */
+.msg-img img {
+  max-width: 220px;
+  max-height: 280px;
+  border-radius: 12px;
+  object-fit: cover;
+  display: block;
+  cursor: pointer;
+  border: 1px solid var(--line);
+}
+
+.msg-vid video {
+  max-width: 240px;
+  max-height: 260px;
+  border-radius: 12px;
+  display: block;
+  background: #000;
+  cursor: pointer;
+}
+
+.msg.mine .msg-img,
+.msg.mine .msg-vid {
+  display: flex;
+  justify-content: flex-end;
+}

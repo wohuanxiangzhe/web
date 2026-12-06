@@ -1,0 +1,71 @@
+<!doctype html>
+<html lang="zh-CN">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<title>博客 · 幻想</title>
+<meta name="theme-color" content="#fbfbfd">
+<link rel="icon" href="/avatar.webp" type="image/webp">
+<link rel="manifest" href="/manifest.json">
+<link rel="stylesheet" href="/style.css">
+</head>
+<body data-page="blog">
+
+<header class="nav" id="nav">
+  <a class="brand" href="/"><span class="brand-mark"><img src="/avatar.webp" alt=""></span>幻想</a>
+  <nav class="nav-links">
+    <a href="/">主页</a>
+    <a href="/chat.html">聊天室</a>
+    <a href="/blog.html">博客</a>
+    <a href="/pan.html">资源库</a>
+  </nav>
+  <span class="user-chip" id="userChip" hidden>
+    <span class="ava" id="userAva">幻</span>
+    <span id="userName">—</span>
+  </span>
+  <button class="btn btn-ghost btn-sm" id="btnLogout" type="button" hidden>退出</button>
+</header>
+
+<main class="wrap blog-wrap">
+
+  <div class="state" id="blogLoading"><b>正在加载…</b></div>
+
+  <section id="blogListBox" hidden>
+    <div class="blog-head">
+      <h2>博客</h2>
+      <button class="btn btn-primary btn-sm" id="btnNewPost" type="button" hidden>写文章</button>
+    </div>
+    <div id="blogList"></div>
+  </section>
+
+  <section id="blogPostBox" hidden>
+    <button class="btn btn-ghost btn-sm" id="btnBackList" type="button">← 返回列表</button>
+    <article class="post">
+      <h1 id="postTitle">—</h1>
+      <p class="post-meta" id="postMeta">—</p>
+      <div class="post-body" id="postBody"></div>
+    </article>
+  </section>
+
+  <section id="blogEditor" hidden>
+    <h2>写文章</h2>
+    <div class="field">
+      <label for="editTitle">标题</label>
+      <input id="editTitle" type="text" maxlength="120" placeholder="文章标题">
+    </div>
+    <div class="field">
+      <label for="editBody">正文</label>
+      <textarea id="editBody" rows="16" placeholder="支持换行，空行分段"></textarea>
+    </div>
+    <div class="blog-actions">
+      <button class="btn btn-primary" id="btnSavePost" type="button">发布</button>
+      <button class="btn btn-ghost" id="btnCancelPost" type="button">取消</button>
+    </div>
+  </section>
+
+</main>
+
+<div class="toast" id="toast" role="status" aria-live="polite"></div>
+<script src="/app.js" defer></script>
+</body>
+</html>

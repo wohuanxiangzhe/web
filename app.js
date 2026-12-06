@@ -3250,10 +3250,32 @@
     const fileModal = $("#chatFileModal");
     const fileList = $("#cfList");
 
+    let pickedFile = null;
+
+    function setPicked(it) {
+      pickedFile = it;
+      const box = $("#cfPicked");
+      const name = $("#cfPickedName");
+      const sendBtn = $("#cfSend");
+      if (!box || !name || !sendBtn) return;
+
+      if (it) {
+        box.hidden = false;
+        name.textContent = (it.type === "dir" ? "📁 " : "📄 ") + it.name + "  ·  " + humanSize(it.size || 0);
+        sendBtn.disabled = false;
+        sendBtn.textContent = "发送「" + it.name + "」";
+      } else {
+        box.hidden = true;
+        sendBtn.disabled = true;
+        sendBtn.textContent = "发送";
+      }
+    }
+
     async function openFilePicker(path) {
       const cur = path || "";
       fileModal.hidden = false;
       fileList.textContent = "加载中…";
+      setPicked(null);
 
       try {
         const data = await api("files?path=" + encodeURIComponent(cur));
@@ -3300,9 +3322,11 @@
           if (it.type === "dir") {
             row.addEventListener("click", () => openFilePicker(it.path));
           } else {
-            row.addEventListener("click", async () => {
-              fileModal.hidden = true;
-              await sendFileMessage(it);
+            row.style.cursor = "pointer";
+            row.addEventListener("click", () => {
+              fileList.querySelectorAll(".move-item.on").forEach((el) => el.classList.remove("on"));
+              row.classList.add("on");
+              setPicked(it);
             });
           }
           fileList.append(row);
@@ -3334,8 +3358,26 @@
 
     if (fileBtn && fileModal) {
       fileBtn.addEventListener("click", () => openFilePicker(""));
-      $("#cfClose").addEventListener("click", () => { fileModal.hidden = true; });
-      fileModal.addEventListener("click", (e) => { if (e.target === fileModal) fileModal.hidden = true; });
+
+      const closePicker = () => {
+        fileModal.hidden = true;
+        setPicked(null);
+      };
+
+      $("#cfClose").addEventListener("click", closePicker);
+      $("#cfCancel").addEventListener("click", closePicker);
+      $("#cfClear").addEventListener("click", () => {
+        fileList.querySelectorAll(".move-item.on").forEach((el) => el.classList.remove("on"));
+        setPicked(null);
+      });
+      fileModal.addEventListener("click", (e) => { if (e.target === fileModal) closePicker(); });
+
+      $("#cfSend").addEventListener("click", async () => {
+        if (!pickedFile) return;
+        const file = pickedFile;
+        closePicker();
+        await sendFileMessage(file);
+      });
     }
 
     const EMOJIS = ["😀","😂","🤣","😊","😍","🤔","😅","😭","😡","👍","👎","🙏","🎉","🔥","💯","❤️","✨","😴","🤯","🥳","😎","🤝","👀","💡","✅","❌","⚡","🌙","☀️","🍀"];

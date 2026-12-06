@@ -3090,14 +3090,24 @@
 
     let lastId = 0;
     let timer = null;
+    let myName = "";
+    let isAdminUser = false;
+    const rendered = new Set();
 
     const list = $("#chatList");
     const input = $("#chatInput");
     const send = $("#chatSend");
 
     function append(item) {
+      const key = String(item.id);
+      if (rendered.has(key)) return;
+      rendered.add(key);
+
+      const mine = item.username === myName;
+
       const row = document.createElement("div");
-      row.className = "msg";
+      row.className = "msg" + (mine ? " mine" : "");
+      row.dataset.id = key;
 
       const ava = document.createElement("span");
       ava.className = "msg-ava";
@@ -3112,7 +3122,26 @@
       name.textContent = item.username;
       const time = document.createElement("span");
       time.textContent = new Date(item.created_at).toLocaleTimeString("zh-CN", { hour: "2-digit", minute: "2-digit" });
-      top.append(name, time);
+
+      if (mine || isAdminUser) {
+        const recall = document.createElement("button");
+        recall.className = "msg-recall";
+        recall.type = "button";
+        recall.textContent = "撤回";
+        recall.addEventListener("click", async () => {
+          try {
+            await api("chat/delete", { method: "POST", body: { id: item.id } });
+            rendered.delete(key);
+            row.remove();
+            toast("已撤回");
+          } catch (err) {
+            toast(err.message || "撤回失败");
+          }
+        });
+        top.append(name, time, recall);
+      } else {
+        top.append(name, time);
+      }
 
       const text = document.createElement("p");
       text.className = "msg-text";
@@ -3145,9 +3174,16 @@
       if (!content) return;
       send.disabled = true;
       try {
-        await api("chat", { method: "POST", body: { content } });
+        const msg = await api("chat", { method: "POST", body: { content } });
         input.value = "";
-        await poll();
+        // 直接用返回的消息渲染，避免轮询重复
+        if (msg && msg.id) {
+          append({ id: msg.id, username: msg.username, content: msg.content, created_at: msg.created_at });
+          lastId = Math.max(lastId, Number(msg.id));
+          const empty = list.querySelector(".chat-empty");
+          if (empty) empty.remove();
+          list.scrollTop = list.scrollHeight;
+        }
       } catch (err) {
         toast(err.message || "发送失败");
       } finally {
@@ -3168,12 +3204,16 @@
           $("#chatGuest").hidden = false;
           return;
         }
+        myName = user.username;
+        isAdminUser = Boolean(user.admin);
         $("#chatBody").hidden = false;
         if (user.username) setUserChip(user.username, user);
+
         const empty = document.createElement("div");
         empty.className = "chat-empty";
         empty.textContent = "还没有人说话，发第一条吧";
         list.append(empty);
+
         await poll();
         timer = setInterval(poll, 3000);
       } catch {

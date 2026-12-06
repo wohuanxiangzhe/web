@@ -3164,7 +3164,14 @@
       }
 
       let text;
-      if (String(item.content).startsWith("[file]")) {
+      if (String(item.content).startsWith("[sticker]")) {
+        text = document.createElement("div");
+        text.className = "msg-sticker";
+        const img = document.createElement("img");
+        img.src = "/api/sticker?name=" + encodeURIComponent(item.content.slice(9));
+        img.alt = "表情";
+        text.append(img);
+      } else if (String(item.content).startsWith("[file]")) {
         let f = null;
         try { f = JSON.parse(item.content.slice(6)); } catch { f = null; }
         if (f && f.name) {
@@ -3436,6 +3443,19 @@
         dl.style.marginTop = "12px";
         body.append(document.createElement("br"), dl);
       }
+
+      // 所有类型都加一个下载入口
+      if (!body.querySelector(".cp-dl")) {
+        const bar = document.createElement("div");
+        bar.className = "cp-bar";
+        const dlBtn = document.createElement("a");
+        dlBtn.className = "btn btn-ghost btn-sm cp-dl";
+        dlBtn.textContent = "下载原文件";
+        dlBtn.href = url.replace("&inline=1", "&dl=1");
+        dlBtn.setAttribute("download", f.name);
+        bar.append(dlBtn);
+        body.append(bar);
+      }
     }
 
     async function sendFileMessage(it) {
@@ -3466,6 +3486,15 @@
       if (file.size > 50 * 1024 * 1024) {
         toast("聊天室图片/视频最大 50MB，更大的走资源库");
         return;
+      }
+
+      // 图片压一下，视频原样
+      if (file.type.startsWith("image/")) {
+        try {
+          file = await compressImage(file, 1024 * 1024);
+        } catch {
+          /* 压缩失败就原样传 */
+        }
       }
 
       toast("上传中…");
@@ -3554,13 +3583,74 @@
 
       const btnEmoji = $("#btnEmoji");
       if (btnEmoji) {
-        btnEmoji.addEventListener("click", (e) => {
+        btnEmoji.addEventListener("click", async (e) => {
           e.stopPropagation();
           panel.hidden = !panel.hidden;
+          if (!panel.hidden) await loadStickers();
         });
         document.addEventListener("click", (e) => {
           if (!panel.contains(e.target) && e.target !== btnEmoji) panel.hidden = true;
         });
+      }
+
+      // 自定义表情
+      async function loadStickers() {
+        panel.querySelectorAll(".sticker-item, .sticker-add").forEach((el) => el.remove());
+        try {
+          const data = await api("stickers");
+          (data.items || []).forEach((it) => {
+            const img = document.createElement("button");
+            img.type = "button";
+            img.className = "sticker-item";
+            const pic = document.createElement("img");
+            pic.src = "/api/sticker?name=" + encodeURIComponent(it.name);
+            pic.alt = "表情";
+            img.append(pic);
+            img.addEventListener("click", async () => {
+              panel.hidden = true;
+              try {
+                const msg = await api("chat", { method: "POST", body: { content: "[sticker]" + it.name } });
+                if (msg && msg.id) {
+                  append({ id: msg.id, username: msg.username, content: msg.content, created_at: msg.created_at });
+                  lastId = Math.max(lastId, Number(msg.id));
+                  list.scrollTop = list.scrollHeight;
+                }
+              } catch (err) {
+                toast(err.message || "发送失败");
+              }
+            });
+            panel.append(img);
+          });
+
+          const add = document.createElement("button");
+          add.type = "button";
+          add.className = "sticker-add";
+          add.textContent = "+";
+          add.title = "上传表情";
+          const input = document.createElement("input");
+          input.type = "file";
+          input.accept = "image/*";
+          input.hidden = true;
+          add.addEventListener("click", () => input.click());
+          input.addEventListener("change", async () => {
+            const file = input.files && input.files[0];
+            input.value = "";
+            if (!file) return;
+            if (file.size > 512 * 1024) return toast("表情最大 512KB");
+            try {
+              const fd = new FormData();
+              fd.append("file", file);
+              await api("sticker", { method: "POST", body: fd });
+              toast("表情已添加");
+              await loadStickers();
+            } catch (err) {
+              toast(err.message || "上传失败");
+            }
+          });
+          panel.append(add, input);
+        } catch {
+          /* 读不到就算了 */
+        }
       }
     }
 

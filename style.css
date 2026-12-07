@@ -2549,3 +2549,27 @@ body.dark .post-body pre { background: #0f0f18; }
 /* 二维码 */
 .qr-box { margin: 14px auto 0; display: flex; justify-content: center; }
 .qr-box svg { width: 220px; height: 220px; }
+
+/* 上传队列：状态信息放第二行，不挤文件名 */
+.uq-item {
+  grid-template-columns: 1fr auto;
+  grid-template-areas:
+    "name cancel"
+    "pct pct"
+    "bar bar";
+  row-gap: 4px;
+}
+
+.uq-item .uq-name { grid-area: name; }
+.uq-item .uq-pct { grid-area: pct; text-align: left; }
+.uq-item .uq-cancel { grid-area: cancel; }
+.uq-item .uq-bar { grid-area: bar; }
+
+.uq-pct {
+  font-size: 0.72rem;
+  color: var(--ink-3);
+  font-variant-numeric: tabular-nums;
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}

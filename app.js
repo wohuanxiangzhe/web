@@ -949,7 +949,7 @@
   function renderQueue() {
     const box = $("#uploadQueue");
     if (!box) return;
-    const jobs = uploadQueue.filter((j) => j.status !== "done");
+    const jobs = uploadQueue.filter((j) => j.status !== "done" && j.status !== "canceled");
     box.hidden = jobs.length === 0;
     box.textContent = "";
 
@@ -965,6 +965,9 @@
       pct.className = "uq-pct";
       if (job.status === "waiting") {
         pct.textContent = "排队中";
+      } else if (job.status === "failed") {
+        pct.textContent = "失败：" + (job.error || "点重试");
+        pct.classList.add("err");
       } else {
         const bits = [Math.round(job.progress * 100) + "%"];
         if (job.speed) bits.push(formatSpeed(job.speed));
@@ -973,15 +976,31 @@
       }
 
       const cancel = document.createElement("button");
-      cancel.className = "uq-cancel";
       cancel.type = "button";
-      cancel.textContent = "×";
-      cancel.title = "取消";
-      cancel.addEventListener("click", () => {
-        job.status = "canceled";
-        if (job.abort) job.abort();
-        renderQueue();
-      });
+      if (job.status === "failed") {
+        cancel.className = "uq-retry";
+        cancel.textContent = "重试";
+        cancel.addEventListener("click", () => {
+          job.status = "waiting";
+          job.progress = 0;
+          job.speed = 0;
+          job.eta = 0;
+          job.error = "";
+          job.abort = null;
+          job.startedAt = 0;
+          renderQueue();
+          pumpQueue();
+        });
+      } else {
+        cancel.className = "uq-cancel";
+        cancel.textContent = "×";
+        cancel.title = "取消";
+        cancel.addEventListener("click", () => {
+          job.status = "canceled";
+          if (job.abort) job.abort();
+          renderQueue();
+        });
+      }
 
       const bar = document.createElement("div");
       bar.className = "uq-bar";
@@ -1054,9 +1073,17 @@
       job.progress = 1;
       toast(res.renamed ? `同名文件已存在，存为「${res.name}」` : res.name + " 上传完成");
     } catch (err) {
-      if (job.status === "canceled") toast(job.file.name + " 已取消");
-      else toast(job.file.name + "：" + (err.message || "上传失败"));
-      job.status = "done";
+      if (job.status === "canceled") {
+        job.status = "done";
+        toast(job.file.name + " 已取消");
+      } else {
+        job.status = "failed";
+        const msg = String(err && err.message ? err.message : "");
+        job.error = /network|中断|failed to fetch|NetworkError|timeout/i.test(msg)
+          ? "网络中断，点重试"
+          : msg || "上传失败，点重试";
+        toast(job.file.name + "：" + job.error);
+      }
     } finally {
       activeUploads--;
       renderQueue();

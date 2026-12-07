@@ -380,6 +380,30 @@ async function listReleaseAssets(env, settings, user) {
 async function uploadToRelease(file, user, name, env, settings) {
   const releaseId = await getReleaseId(env, settings);
   const assetName = `${userDir(user)}__${name}`;
+
+  // 同名 asset 先删掉，否则 GitHub 返回 422
+  try {
+    const existing = await fetch(
+      `https://api.github.com/repos/${encodeURIComponent(settings.owner)}/${encodeURIComponent(
+        settings.name
+      )}/releases/${releaseId}/assets?per_page=100`,
+      { headers: githubHeaders(settings.token) }
+    );
+    if (existing.ok) {
+      const list = await existing.json();
+      const dup = (Array.isArray(list) ? list : []).find((a) => a.name === assetName);
+      if (dup) {
+        await fetch(
+          `https://api.github.com/repos/${encodeURIComponent(settings.owner)}/${encodeURIComponent(
+            settings.name
+          )}/releases/assets/${dup.id}`,
+          { method: "DELETE", headers: githubHeaders(settings.token) }
+        );
+      }
+    }
+  } catch {
+    /* 删不掉就继续试上传 */
+  }
   const url =
     `https://uploads.github.com/repos/${encodeURIComponent(settings.owner)}/${encodeURIComponent(
       settings.name

@@ -1005,7 +1005,6 @@ async function putContent(env, settings, path, base64, message) {
     if (meta && meta.sha) sha = meta.sha;
   }
   const body = { message, content: base64, branch: settings.branch };
-  if (sha) body.sha = sha;
   return fetch(
     `https://api.github.com/repos/${encodeURIComponent(settings.owner)}/${encodeURIComponent(
       settings.name
@@ -1435,7 +1434,6 @@ async function uploadFile(request, env) {
 
 
   const body = { message: `upload ${name}`, content, branch };
-  if (sha) body.sha = sha;
 
   const res = await fetch(
     `https://api.github.com/repos/${encodeURIComponent(settings.owner)}/${encodeURIComponent(
@@ -1972,7 +1970,6 @@ async function writeChatFile(env, settings, items, sha) {
     content: utf8ToBase64(JSON.stringify({ items })),
     branch: settings.branch,
   };
-  if (sha) body.sha = sha;
 
   return fetch(
     `https://api.github.com/repos/${encodeURIComponent(settings.owner)}/${encodeURIComponent(

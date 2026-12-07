@@ -2573,3 +2573,18 @@ body.dark .post-body pre { background: #0f0f18; }
   overflow: hidden;
   text-overflow: ellipsis;
 }
+
+.uq-pct.err { color: var(--danger); }
+
+.uq-retry {
+  padding: 4px 12px;
+  border: 1px solid rgba(220, 38, 38, 0.3);
+  border-radius: 8px;
+  background: rgba(220, 38, 38, 0.06);
+  color: var(--danger);
+  font-size: 0.74rem;
+  cursor: pointer;
+  white-space: nowrap;
+}
+
+.uq-retry:hover { background: rgba(220, 38, 38, 0.12); }

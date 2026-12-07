@@ -2588,3 +2588,19 @@ body.dark .post-body pre { background: #0f0f18; }
 }
 
 .uq-retry:hover { background: rgba(220, 38, 38, 0.12); }
+
+/* 共享网盘 */
+.pub-actions { display: flex; gap: 8px; margin-bottom: 14px; flex-wrap: wrap; }
+.pub-item {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  padding: 11px 14px;
+  border: 1px solid var(--line);
+  border-radius: 12px;
+  margin-bottom: 8px;
+  background: var(--surface);
+  font-size: 0.86rem;
+}
+.pub-item .pi-name { flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.pub-item .pi-meta { flex: none; font-size: 0.72rem; color: var(--ink-3); }

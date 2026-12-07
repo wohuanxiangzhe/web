@@ -3219,6 +3219,120 @@ async function adminStats(request, env) {
   });
 }
 
+async function releaseMultipartAssets(env, settings, user, name) {
+  const cached = await env.DB.prepare(`SELECT value FROM settings WHERE key = 'release_id'`).bind().first();
+  if (!cached || !cached.value) return [];
+
+  const res = await fetch(
+    `https://api.github.com/repos/${encodeURIComponent(settings.owner)}/${encodeURIComponent(
+      settings.name
+    )}/releases/${cached.value}/assets?per_page=100`,
+    { headers: githubHeaders(settings.token) }
+  );
+  if (!res.ok) return [];
+
+  const assets = await res.json();
+  const prefix = `${userDir(user)}__`;
+  return (Array.isArray(assets) ? assets : [])
+    .filter((a) => a.name.startsWith(prefix))
+    .map((a) => ({ id: a.id, rawName: a.name.slice(prefix.length), size: a.size }))
+    .filter((a) => a.rawName.startsWith(name + ".hxp"))
+    .sort((a, b) => a.rawName.localeCompare(b.rawName));
+}
+
+async function downloadReleaseMultipart(request, env) {
+  const user = await currentUser(request, env);
+  if (!user) return json({ error: "unauthorized" }, 401);
+
+  const settings = await getSettings(env);
+  if (!settings.owner) return json({ error: "no_repo" }, 400);
+
+  const url = new URL(request.url);
+  const name = safeName(url.searchParams.get("name") || "");
+  if (!name) return json({ error: "bad_name" }, 400);
+
+  const parts = await releaseMultipartAssets(env, settings, user, name);
+  if (!parts.length) return json({ error: "not_found" }, 404);
+
+  const stream = new ReadableStream({
+    async start(controller) {
+      try {
+        for (const part of parts) {
+          const res = await fetch(
+            `https://api.github.com/repos/${encodeURIComponent(settings.owner)}/${encodeURIComponent(
+              settings.name
+            )}/releases/assets/${part.id}`,
+            { headers: { ...githubHeaders(settings.token), Accept: "application/octet-stream" } }
+          );
+          if (!res.ok || !res.body) continue;
+          const reader = res.body.getReader();
+          while (true) {
+            const { done, value } = await reader.read();
+            if (done) break;
+            controller.enqueue(value);
+          }
+        }
+      } catch {
+        /* 中断就结束 */
+      }
+      controller.close();
+    },
+  });
+
+  return new Response(stream, {
+    headers: {
+      "Content-Type": guessMime(name, "application/octet-stream"),
+      "Content-Disposition": `attachment; filename*=UTF-8''${encodeURIComponent(name)}`,
+      "Cache-Control": "private, no-store",
+    },
+  });
+}
+
+async function deleteReleaseMultipart(request, env) {
+  const user = await currentUser(request, env);
+  if (!user) return json({ error: "unauthorized" }, 401);
+
+  const settings = await getSettings(env);
+  if (!settings.owner || !settings.token) return json({ error: "no_write" }, 400);
+
+  const body = await request.json().catch(() => null);
+  const name = safeName(body?.name || "");
+  if (!name) return json({ error: "bad_name" }, 400);
+
+  const cached = await env.DB.prepare(`SELECT value FROM settings WHERE key = 'release_id'`).bind().first();
+  if (!cached || !cached.value) return json({ error: "no_release" }, 400);
+
+  const res = await fetch(
+    `https://api.github.com/repos/${encodeURIComponent(settings.owner)}/${encodeURIComponent(
+      settings.name
+    )}/releases/${cached.value}/assets?per_page=100`,
+    { headers: githubHeaders(settings.token) }
+  );
+  if (!res.ok) return json({ error: "list_failed" }, 502);
+
+  const assets = await res.json();
+  const prefix = `${userDir(user)}__`;
+  const targets = (Array.isArray(assets) ? assets : [])
+    .filter((a) => a.name.startsWith(prefix))
+    .filter((a) => {
+      const raw = a.name.slice(prefix.length);
+      return raw.startsWith(name + ".hxp") || raw === name + ".hxm.json";
+    });
+
+  let deleted = 0;
+  for (const a of targets) {
+    const del = await fetch(
+      `https://api.github.com/repos/${encodeURIComponent(settings.owner)}/${encodeURIComponent(
+        settings.name
+      )}/releases/assets/${a.id}`,
+      { method: "DELETE", headers: githubHeaders(settings.token) }
+    );
+    if (del.ok) deleted++;
+  }
+
+  return json({ ok: true, deleted });
+}
+
 async function getAsset(request, env) {
   const user = await currentUser(request, env);
   if (!user) return json({ error: "unauthorized" }, 401);
@@ -3590,6 +3704,8 @@ const ROUTES = {
   "GET admin/bans": adminBans,
   "POST admin/quota": adminSetQuota,
   "GET asset": getAsset,
+  "GET release-multipart": downloadReleaseMultipart,
+  "POST release-multipart/delete": deleteReleaseMultipart,
   "GET admin/users": adminUsers,
   "POST admin/delete": adminDelete,
   "POST admin/password": adminPassword,

@@ -2977,6 +2977,33 @@ async function getShare(token, rest, request, env) {
     const parts = await releaseMultipartAssets(env, settings, { id: row.user_id }, row.path);
     if (!parts.length) return json({ error: "not_found", message: "文件不存在" }, 404);
 
+    // 单片下载（分享页逐片合并用）
+    if (query.get("part")) {
+      const partNo = Number(query.get("part"));
+      const target = parts.find(
+        (p) => p.rawName === `${row.path}.hxp${String(partNo).padStart(3, "0")}`
+      );
+      if (!target) return json({ error: "not_found" }, 404);
+
+      const one = await fetch(
+        `https://api.github.com/repos/${encodeURIComponent(settings.owner)}/${encodeURIComponent(
+          settings.name
+        )}/releases/assets/${target.id}`,
+        { headers: { ...githubHeaders(settings.token), Accept: "application/octet-stream" } }
+      );
+      if (!one.ok) return json({ error: "fetch_failed" }, 502);
+      return new Response(one.body, {
+        headers: { "Content-Type": "application/octet-stream", "Cache-Control": "private, no-store" },
+      });
+    }
+
+    // 下载页：前端逐片合并，避免 Worker 30 秒超时
+    if (query.get("dl") === "1") {
+      return new Response(multipartSharePage(row, parts.length), {
+        headers: { "Content-Type": "text/html; charset=utf-8", "Cache-Control": "no-store" },
+      });
+    }
+
     const stream = new ReadableStream({
       async start(controller) {
         try {
@@ -3010,6 +3037,7 @@ async function getShare(token, rest, request, env) {
       },
     });
   }
+
 
   if (row.kind === "multi") {
     let items = [];
@@ -3283,6 +3311,65 @@ async function releaseMultipartAssets(env, settings, user, name) {
     .sort((a, b) => a.rawName.localeCompare(b.rawName));
 }
 
+function multipartSharePage(row, parts) {
+  const name = escapeHtml(row.name || "文件");
+  const size = humanSize(row.size || 0);
+  return `<!doctype html>
+<html lang="zh-CN"><head><meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover">
+<title>${name} · 幻想分享</title>
+<style>
+*{box-sizing:border-box}
+body{margin:0;min-height:100vh;display:grid;place-items:center;background:#fbfbfd;color:#12121a;font-family:-apple-system,BlinkMacSystemFont,"PingFang SC","Noto Sans SC","Microsoft YaHei",sans-serif}
+.card{width:min(400px,calc(100vw - 32px));background:#fff;border:1px solid #e8e8f0;border-radius:20px;padding:30px 24px;box-shadow:0 24px 60px -24px rgba(16,16,40,.22);text-align:center}
+h1{font-size:1.05rem;margin:0 0 8px;word-break:break-all}
+.sub{color:#8a8a9e;font-size:.84rem;margin:0 0 20px}
+.bar{height:6px;border-radius:3px;background:#ededf5;overflow:hidden;margin-bottom:10px}
+.bar span{display:block;height:100%;width:0;background:linear-gradient(90deg,#0891b2,#14b8a6);transition:width .2s}
+.pct{font-size:.78rem;color:#8a8a9e}
+button{width:100%;margin-top:16px;padding:13px;border:0;border-radius:12px;background:#0e7490;color:#fff;font-size:.95rem;font-weight:600;cursor:pointer}
+button:disabled{opacity:.5}
+</style></head>
+<body><div class="card">
+  <h1>${name}</h1>
+  <p class="sub">${parts} 片 · ${size}</p>
+  <div class="bar"><span id="bar"></span></div>
+  <p class="pct" id="pct">准备下载</p>
+  <button id="go">开始下载</button>
+</div>
+<script>
+var parts = ${parts};
+var name = ${JSON.stringify(row.name || "file")};
+var qs = location.search;
+document.getElementById("go").onclick = async function(){
+  var btn = document.getElementById("go");
+  btn.disabled = true;
+  var bar = document.getElementById("bar");
+  var pct = document.getElementById("pct");
+  var chunks = [];
+  try {
+    for (var i = 1; i <= parts; i++) {
+      var res = await fetch("?part=" + i + "&code=" + encodeURIComponent(new URLSearchParams(qs).get("code") || ""));
+      if (!res.ok) throw new Error("第 " + i + " 片失败");
+      chunks.push(await res.blob());
+      var p = Math.round(i / parts * 100);
+      bar.style.width = p + "%";
+      pct.textContent = "下载中 " + p + "%（" + i + "/" + parts + "）";
+    }
+    var blob = new Blob(chunks, { type: "application/octet-stream" });
+    var url = URL.createObjectURL(blob);
+    var a = document.createElement("a");
+    a.href = url; a.download = name; a.click();
+    setTimeout(function(){ URL.revokeObjectURL(url); }, 60000);
+    pct.textContent = "下载完成";
+  } catch (e) {
+    pct.textContent = "失败：" + e.message;
+    btn.disabled = false;
+  }
+};
+</script></body></html>`;
+}
+
 async function downloadReleaseMultipart(request, env) {
   const user = await currentUser(request, env);
   if (!user) return json({ error: "unauthorized" }, 401);
@@ -3296,6 +3383,26 @@ async function downloadReleaseMultipart(request, env) {
 
   const parts = await releaseMultipartAssets(env, settings, user, name);
   if (!parts.length) return json({ error: "not_found" }, 404);
+
+  // 单片下载（前端逐片合并，避免 Worker 超时）
+  const partNo = Number(url.searchParams.get("part"));
+  if (partNo) {
+    const target = parts.find(
+      (p) => p.rawName === `${name}.hxp${String(partNo).padStart(3, "0")}`
+    );
+    if (!target) return json({ error: "not_found" }, 404);
+
+    const one = await fetch(
+      `https://api.github.com/repos/${encodeURIComponent(settings.owner)}/${encodeURIComponent(
+        settings.name
+      )}/releases/assets/${target.id}`,
+      { headers: { ...githubHeaders(settings.token), Accept: "application/octet-stream" } }
+    );
+    if (!one.ok) return json({ error: "fetch_failed" }, 502);
+    return new Response(one.body, {
+      headers: { "Content-Type": "application/octet-stream", "Cache-Control": "private, no-store" },
+    });
+  }
 
   const stream = new ReadableStream({
     async start(controller) {

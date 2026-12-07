@@ -1240,6 +1240,22 @@
   }
 
   async function openPreview(item) {
+    if (item.kind === "release-multipart") {
+      const box = $("#pvBody");
+      box.textContent = "";
+      $("#previewModal").hidden = false;
+
+      const tip = document.createElement("div");
+      tip.className = "state";
+      tip.style.padding = "40px 20px";
+      tip.innerHTML =
+        "<b>" + escapeHtml(item.name) + "</b><br>分片文件 · 共 " + (item.parts || 0) + " 片 · " + humanSize(item.size || 0) +
+        '<div class="hint" style="margin-top:14px"><a class="btn btn-primary" href="' +
+        downloadUrl(item) + '">下载完整文件</a></div>';
+      box.append(tip);
+      return;
+    }
+
     if (item.kind === "multipart") {
       toast("分片文件不支持预览，直接下载吧");
       return;
@@ -2014,6 +2030,18 @@
 
 
   async function removeFile(item) {
+    if (item.kind === "release-multipart") {
+      if (!window.confirm("删除「" + item.name + "」？会从 Releases 里清掉所有分片。")) return;
+      try {
+        const r = await api("release-multipart/delete", { method: "POST", body: { name: item.name } });
+        toast("已删除 " + (r.deleted || 0) + " 个分片");
+        loadFiles(pan.path);
+      } catch (err) {
+        toast(err.message || "删除失败");
+      }
+      return;
+    }
+
     const isDir = item.type === "dir";
     const warn = isDir
       ? `删除文件夹「${item.name}」和里面全部文件？删了就找不回来。`

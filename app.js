@@ -1052,7 +1052,7 @@
 
       job.status = "done";
       job.progress = 1;
-      toast(res.name + " 上传完成");
+      toast(res.renamed ? `同名文件已存在，存为「${res.name}」` : res.name + " 上传完成");
     } catch (err) {
       if (job.status === "canceled") toast(job.file.name + " 已取消");
       else toast(job.file.name + "：" + (err.message || "上传失败"));

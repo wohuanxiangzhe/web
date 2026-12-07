@@ -338,16 +338,43 @@ async function listReleaseAssets(env, settings, user) {
 
   const assets = await res.json();
   const prefix = `${userDir(user)}__`;
-  return (Array.isArray(assets) ? assets : [])
+  const all = (Array.isArray(assets) ? assets : [])
     .filter((a) => a.name.startsWith(prefix))
     .map((a) => ({
-      name: a.name.slice(prefix.length),
-      type: "file",
+      rawName: a.name.slice(prefix.length),
       size: a.size,
-      kind: "release",
-      asset_id: a.id,
+      id: a.id,
       created_at: a.created_at,
     }));
+
+  const manifests = all.filter((a) => a.rawName.endsWith(".hxm.json"));
+  const normal = all.filter((a) => !a.rawName.includes(".hxp") && !a.rawName.endsWith(".hxm.json"));
+
+  const items = normal.map((a) => ({
+    name: a.rawName,
+    type: "file",
+    size: a.size,
+    kind: "release",
+    asset_id: a.id,
+    created_at: a.created_at,
+  }));
+
+  for (const m of manifests) {
+    const baseName = m.rawName.slice(0, -".hxm.json".length);
+    const parts = all.filter((a) => a.rawName.startsWith(baseName + ".hxp"));
+    const total = parts.reduce((n, a) => n + (a.size || 0), 0);
+    items.push({
+      name: baseName,
+      type: "file",
+      size: total,
+      kind: "release-multipart",
+      parts: parts.length,
+      asset_id: null,
+      created_at: m.created_at,
+    });
+  }
+
+  return items;
 }
 
 async function uploadToRelease(file, user, name, env, settings) {
@@ -1279,24 +1306,34 @@ async function uploadPart(request, env) {
   if (!name || part < 1 || total < 1 || part > total) return json({ error: "bad_part" }, 400);
   if (file.size > 20 * 1024 * 1024) return json({ error: "part_too_large", message: "分片超过 20MB" }, 413);
 
-  const dir = userDir(user);
-  const prefix = parent ? parent + "/" : "";
-  const content = await toBase64(file);
-  const r = repoFor(settings, true);
-
-  const partPath = `${dir}/${prefix}${name}.hxp${String(part).padStart(3, "0")}`;
-  const res = await putContent(env, { ...settings, ...r }, partPath, content, `part ${part}/${total} ${name}`);
-  if (!res.ok) return json({ error: "upload_failed", status: res.status }, 502);
-
-  if (part === total) {
-    const manifest = JSON.stringify({ name, size, parts: total, mime, parent, repo: settings.owner2 ? "backup" : "main" });
-    const manifestPath = `${dir}/${prefix}${name}.hxm.json`;
-    const mres = await putContent(env, { ...settings, ...r }, manifestPath, btoa(manifest), `manifest ${name}`);
-    if (!mres.ok) return json({ error: "manifest_failed" }, 502);
-    await logActivity(env, user, "upload", name, size, partPath);
+  // 分片直接存 Releases，不占仓库容量
+  const partName = `${name}.hxp${String(part).padStart(3, "0")}`;
+  let asset;
+  try {
+    asset = await uploadToRelease(file, user, partName, env, settings);
+  } catch (err) {
+    return json({ error: "upload_failed", message: String(err.message || "").slice(0, 160) }, 502);
   }
 
-  return json({ ok: true, part, total });
+  if (part === total) {
+    const manifest = JSON.stringify({
+      name,
+      size,
+      parts: total,
+      mime,
+      parent,
+      kind: "release-multipart",
+    });
+    try {
+      const mf = new File([manifest], `${name}.hxm.json`, { type: "application/json" });
+      await uploadToRelease(mf, user, `${name}.hxm.json`, env, settings);
+    } catch (err) {
+      return json({ error: "manifest_failed", message: String(err.message || "").slice(0, 160) }, 502);
+    }
+    await logActivity(env, user, "upload", name, size, partName);
+  }
+
+  return json({ ok: true, part, total, asset_id: asset.id });
 }
 
 async function uploadFile(request, env) {

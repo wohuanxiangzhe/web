@@ -1492,8 +1492,14 @@
       const link = location.origin + data.url;
       const text = data.code ? `链接：${link}\n提取码：${data.code}` : link;
       const ok = await copyText(text);
-      toast(ok ? (data.code ? "链接和提取码已复制" : "链接已复制") : "复制失败");
       $("#shareModal").hidden = true;
+
+      const qrEnabled = localStorage.getItem("pan.qrShare") !== "0";
+      if (qrEnabled) {
+        await showShareResult(link, data.code || "");
+      } else {
+        toast(ok ? (data.code ? "链接和提取码已复制" : "链接已复制") : "复制失败");
+      }
     } catch (err) {
       toast(err.message || "生成失败");
     }
@@ -1589,6 +1595,26 @@
     return qrLoaded;
   }
 
+  async function showShareResult(link, code) {
+    const modal = $("#qrModal");
+    if (!modal) return;
+
+    $("#qrUrl").textContent = link + (code ? "  提取码 " + code : "");
+    const box = $("#qrBox");
+    box.textContent = "生成中…";
+    modal.hidden = false;
+
+    try {
+      const qrcode = await loadQRCode();
+      const qr = qrcode(0, "M");
+      qr.addData(link);
+      qr.make();
+      box.innerHTML = qr.createSvgTag({ cellSize: 5, margin: 2 });
+    } catch (err) {
+      box.textContent = "生成失败：" + (err.message || "");
+    }
+  }
+
   async function showQrCode(url) {
     const modal = $("#qrModal");
     if (!modal) return;
@@ -1653,6 +1679,15 @@
           avatarBtn.textContent = "上传头像";
           avatarInput.value = "";
         }
+      });
+    }
+
+    const qrShare = $("#prefQrShare");
+    if (qrShare) {
+      qrShare.checked = localStorage.getItem("pan.qrShare") !== "0";
+      qrShare.addEventListener("change", () => {
+        localStorage.setItem("pan.qrShare", qrShare.checked ? "1" : "0");
+        toast(qrShare.checked ? "分享后显示二维码" : "已关闭二维码");
       });
     }
 

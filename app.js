@@ -865,15 +865,18 @@
             const xhr = new XMLHttpRequest();
             xhr.open("POST", "/api/part");
             xhr.upload.onprogress = (e) => {
-              if (e.lengthComputable) {
-                onProgress(((i - 1) + e.loaded / e.total) / total, i, total);
-              }
+              const ratio = e.lengthComputable ? e.loaded / e.total : 0.5;
+              onProgress(((i - 1) + ratio) / total, i, total);
             };
             xhr.onload = () => {
               let d = {};
               try { d = JSON.parse(xhr.responseText); } catch { d = {}; }
-              if (xhr.status >= 200 && xhr.status < 300) res2(d);
-              else rej2(new Error(d.message || `第 ${i} 片失败`));
+              if (xhr.status >= 200 && xhr.status < 300) {
+                onProgress(i / total, i, total);
+                res2(d);
+              } else {
+                rej2(new Error(d.message || `第 ${i} 片失败`));
+              }
             };
             xhr.onerror = () => rej2(new Error("网络中断"));
             const fd = new FormData();
@@ -1960,15 +1963,18 @@
             const xhr = new XMLHttpRequest();
             xhr.open("POST", "/api/part");
             xhr.upload.onprogress = (e) => {
-              if (e.lengthComputable) {
-                onProgress(((i - 1) + e.loaded / e.total) / total, i, total);
-              }
+              const ratio = e.lengthComputable ? e.loaded / e.total : 0.5;
+              onProgress(((i - 1) + ratio) / total, i, total);
             };
             xhr.onload = () => {
               let d = {};
               try { d = JSON.parse(xhr.responseText); } catch { d = {}; }
-              if (xhr.status >= 200 && xhr.status < 300) res2(d);
-              else rej2(new Error(d.message || `第 ${i} 片失败`));
+              if (xhr.status >= 200 && xhr.status < 300) {
+                onProgress(i / total, i, total);
+                res2(d);
+              } else {
+                rej2(new Error(d.message || `第 ${i} 片失败`));
+              }
             };
             xhr.onerror = () => rej2(new Error("网络中断"));
             const fd = new FormData();

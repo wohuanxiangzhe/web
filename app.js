@@ -1575,6 +1575,39 @@
     }
   }
 
+  let qrLoaded = null;
+  function loadQRCode() {
+    if (window.qrcode) return Promise.resolve(window.qrcode);
+    if (qrLoaded) return qrLoaded;
+    qrLoaded = new Promise((resolve, reject) => {
+      const s = document.createElement("script");
+      s.src = "/qrcode.js";
+      s.onload = () => resolve(window.qrcode);
+      s.onerror = () => reject(new Error("二维码库加载失败"));
+      document.head.append(s);
+    });
+    return qrLoaded;
+  }
+
+  async function showQrCode(url) {
+    const modal = $("#qrModal");
+    if (!modal) return;
+    $("#qrUrl").textContent = url;
+    const box = $("#qrBox");
+    box.textContent = "生成中…";
+    modal.hidden = false;
+
+    try {
+      const qrcode = await loadQRCode();
+      const qr = qrcode(0, "M");
+      qr.addData(url);
+      qr.make();
+      box.innerHTML = qr.createSvgTag({ cellSize: 5, margin: 2 });
+    } catch (err) {
+      box.textContent = "生成失败：" + (err.message || "");
+    }
+  }
+
   function initPrefs() {
     const modal = $("#prefsModal");
     if (!modal) return;
@@ -1678,6 +1711,14 @@
         const acts = document.createElement("div");
         acts.className = "si-acts";
 
+        const qrBtn = document.createElement("button");
+        qrBtn.className = "btn btn-ghost";
+        qrBtn.type = "button";
+        qrBtn.textContent = "二维码";
+        qrBtn.addEventListener("click", () => {
+          showQrCode(location.origin + "/s/" + sh.token);
+        });
+
         const copy = document.createElement("button");
         copy.className = "btn btn-ghost";
         copy.type = "button";
@@ -1719,7 +1760,7 @@
           }
         });
 
-        acts.append(copy, edit, del);
+        acts.append(qrBtn, copy, edit, del);
         item.append(top, meta, note, acts);
         box.append(item);
       });
@@ -1747,6 +1788,16 @@
     if (mm) {
       $("#moveClose").addEventListener("click", () => { mm.hidden = true; });
       mm.addEventListener("click", (e) => { if (e.target === mm) mm.hidden = true; });
+    }
+
+    const qrModal = $("#qrModal");
+    if (qrModal) {
+      $("#qrClose").addEventListener("click", () => { qrModal.hidden = true; });
+      qrModal.addEventListener("click", (e) => { if (e.target === qrModal) qrModal.hidden = true; });
+      $("#qrCopy").addEventListener("click", async () => {
+        const ok = await copyText($("#qrUrl").textContent);
+        toast(ok ? "已复制" : "复制失败");
+      });
     }
 
     const tm = $("#trashModal");

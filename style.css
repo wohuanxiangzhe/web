@@ -2545,3 +2545,7 @@ body.dark .cp-text { background: #0f0f18; }
 .post-body a { color: var(--brand); }
 body.dark .post-body code { background: #1c1c2a; }
 body.dark .post-body pre { background: #0f0f18; }
+
+/* 二维码 */
+.qr-box { margin: 14px auto 0; display: flex; justify-content: center; }
+.qr-box svg { width: 220px; height: 220px; }

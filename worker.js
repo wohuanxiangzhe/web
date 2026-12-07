@@ -1654,7 +1654,8 @@ h1{font-size:1.5rem;margin:20px 0 6px;letter-spacing:-.02em;word-break:break-all
 </div></body></html>`;
 }
 
-async function renderFolderShare(env, settings, row, dir) {
+async function renderFolderShare(env, settings, row, dir, code) {
+  const codeQs = code ? "&code=" + encodeURIComponent(code) : "";
   const target = dir ? `${row.path}/${dir}` : row.path;
   const res = await fetch(githubContentsUrl(settings.owner, settings.name, settings.branch, target), {
     headers: githubHeaders(settings.token),
@@ -2319,14 +2320,15 @@ button{width:100%;margin-top:12px;padding:12px;border:0;border-radius:12px;backg
 </div></body></html>`;
 }
 
-function multiSharePage(row, items) {
+function multiSharePage(row, items, code) {
+  const codeQs = code ? "&code=" + encodeURIComponent(code) : "";
   const title = escapeHtml(row.name || "分享");
   const expireText = row.expires_at ? new Date(row.expires_at).toLocaleDateString("zh-CN") : "永久";
 
   const rows = items
     .map((it, i) => {
       const badge = (it.name.split(".").pop() || "FILE").slice(0, 4).toUpperCase();
-      return `<a class="item" href="?f=${i}&dl=1">
+      return `<a class="item" href="?f=${i}&dl=1${codeQs}">
         <span class="badge">${escapeHtml(badge)}</span>
         <span class="info"><b>${escapeHtml(it.name)}</b><i>${humanSize(it.size || 0)}</i></span>
         <span class="act">下载</span>
@@ -2367,8 +2369,9 @@ h1{font-size:1.4rem;margin:18px 0 6px;letter-spacing:-.02em}
 </div></body></html>`;
 }
 
-async function fileSharePage(env, settings, row) {
+async function fileSharePage(env, settings, row, code) {
   const name = row.name || "文件";
+  const codeQs = code ? "&code=" + encodeURIComponent(code) : "";
   const isImg = /\.(png|jpe?g|gif|webp|svg|bmp|avif)$/i.test(name);
   const isVid = /\.(mp4|webm|mov|m4v)$/i.test(name);
   const isTxt = /\.(txt|md|json|js|css|html|htm|xml|csv|log|yml|yaml|ini|conf|sh|py|ts)$/i.test(name);
@@ -2384,7 +2387,7 @@ async function fileSharePage(env, settings, row) {
       try {
         var mod = await import('/libarchive.js');
         mod.Archive.init({ workerUrl: '/worker-bundle.js' });
-        var res = await fetch('?raw=1');
+        var res = await fetch('?raw=1${codeQs}');
         if (!res.ok) throw new Error('HTTP ' + res.status);
         var blob = await res.blob();
         var archive = await mod.Archive.open(new File([blob], 'archive'));
@@ -2494,7 +2497,7 @@ async function fileSharePage(env, settings, row) {
       var a = document.getElementById('pvAudio');
       var l = document.getElementById('apLoad');
       try {
-        var res = await fetch('?raw=1');
+        var res = await fetch('?raw=1${codeQs}');
         if (!res.ok) throw new Error('HTTP ' + res.status);
         var blob = await res.blob();
         a.src = URL.createObjectURL(blob);
@@ -2507,7 +2510,7 @@ async function fileSharePage(env, settings, row) {
     })();
     </script>`;
   } else if (isImg) {
-    preview = `<img class="pv" src="?raw=1" alt="">`;
+    preview = `<img class="pv" src="?raw=1${codeQs}" alt="">`;
   } else if (isVid) {
     preview = `<div class="player" id="player">
       <video id="pvVideo" playsinline preload="metadata"></video>
@@ -2571,7 +2574,7 @@ async function fileSharePage(env, settings, row) {
 
       (async function(){
         try {
-          var res = await fetch('?raw=1');
+          var res = await fetch('?raw=1${codeQs}');
           if (!res.ok) throw new Error('HTTP ' + res.status);
           var total = Number(res.headers.get('content-length')) || 0;
           var chunks = [];
@@ -2734,8 +2737,8 @@ pre.pv{padding:16px;font-size:.82rem;line-height:1.7;white-space:pre-wrap;word-b
   <div class="card">
     ${preview}
     <div class="actions">
-      <a class="btn btn-main" href="?dl=1">下载文件</a>
-      ${preview && isTxt ? '<a class="btn btn-ghost" href="?raw=1" target="_blank">在新页打开</a>' : ""}
+      <a class="btn btn-main" href="?dl=1${codeQs}">下载文件</a>
+      ${preview && isTxt ? '<a class="btn btn-ghost" href="?raw=1${codeQs}" target="_blank">在新页打开</a>' : ""}
     </div>
   </div>
   <div class="foot">由幻想分享</div>
@@ -2809,7 +2812,7 @@ async function getShare(token, rest, request, env) {
         },
       });
     }
-    return new Response(multiSharePage(row, items), {
+    return new Response(multiSharePage(row, items, String(query.get("code") || "")), {
       headers: { "Content-Type": "text/html; charset=utf-8", "Cache-Control": "no-store" },
     });
   }
@@ -2834,14 +2837,14 @@ async function getShare(token, rest, request, env) {
       }
       return new Response(dl.body, { status: dl.status, headers });
     }
-    return renderFolderShare(env, settings, row, dir);
+    return renderFolderShare(env, settings, row, dir, String(query.get("code") || ""));
   }
 
   const wantRaw = query.get("raw") === "1";
   const wantDl = query.get("dl") === "1";
 
   if (!wantRaw && !wantDl) {
-    return new Response(await fileSharePage(env, settings, row), {
+    return new Response(await fileSharePage(env, settings, row, String(query.get("code") || "")), {
       headers: { "Content-Type": "text/html; charset=utf-8", "Cache-Control": "no-store" },
     });
   }

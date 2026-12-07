@@ -671,21 +671,21 @@
 
   async function boot() {
     try {
-      const { user } = await api("me");
+      // 一次请求拿到用户和站点配置
+      const data = await api("boot");
+      const user = data.user;
       if (!user) return showGuest();
 
       pan.user = user;
       pan.admin = Boolean(user.admin);
       setUserChip(user.username, user);
 
-      const site = await api("site");
-      pan.repo = site.repo;
-      pan.admin = Boolean(site.admin);
+      pan.repo = data.site ? data.site.repo : null;
 
-      if (site.repo) {
+      if (pan.repo) {
         showPan();
         loadFiles("");
-      } else if (site.admin) {
+      } else if (pan.admin) {
         showAdmin();
       } else {
         showNoRepo();
@@ -3347,28 +3347,41 @@
       else list.append(row);
     }
 
-    async function poll() {
-      try {
-        const data = await api("chat?since=" + lastId);
-        const items = data.items || [];
-        if (items.length) {
-          const empty = list.querySelector(".chat-empty");
-          if (empty) empty.remove();
+    let stopped = false;
 
-          // 用户翻历史时不要强行拉回底部
-          const nearBottom = list.scrollHeight - list.scrollTop - list.clientHeight < 80;
-          items.forEach(append);
-          lastId = data.lastId || lastId;
-          if (nearBottom) list.scrollTop = list.scrollHeight;
-        }
-        try {
-          const o = await api("chat/online");
-          $("#chatOnline").textContent = (o.online || 0) + " 人在线";
-        } catch {
-          /* 忽略 */
-        }
+    async function pollOnce() {
+      const data = await api("chat/wait?since=" + lastId);
+      const items = data.items || [];
+      if (items.length) {
+        const empty = list.querySelector(".chat-empty");
+        if (empty) empty.remove();
+
+        const nearBottom = list.scrollHeight - list.scrollTop - list.clientHeight < 80;
+        items.forEach(append);
+        lastId = data.lastId || lastId;
+        if (nearBottom) list.scrollTop = list.scrollHeight;
+      }
+
+      if (typeof data.online === "number") {
+        $("#chatOnline").textContent = data.online + " 人在线";
+      }
+    }
+
+    async function pollLoop() {
+      if (stopped) return;
+
+      // 页面不可见就暂停，省额度
+      if (document.hidden) {
+        setTimeout(pollLoop, 3000);
+        return;
+      }
+
+      try {
+        await pollOnce();
+        pollLoop();
       } catch (err) {
-        $("#chatStatus").textContent = "连接失败：" + (err.message || "");
+        $("#chatOnline").textContent = "连接中断，重试中…";
+        setTimeout(pollLoop, 5000);
       }
     }
 
@@ -3955,14 +3968,20 @@
         empty.textContent = "还没有人说话，发第一条吧";
         list.append(empty);
 
-        await poll();
-        timer = setInterval(poll, 3000);
+        await pollOnce();
+        pollLoop();
       } catch {
         $("#chatGuest").hidden = false;
       }
     })();
 
-    window.addEventListener("beforeunload", () => clearInterval(timer));
+    document.addEventListener("visibilitychange", () => {
+      if (!document.hidden) pollLoop();
+    });
+
+    window.addEventListener("beforeunload", () => {
+      stopped = true;
+    });
   }
 
   /* ---------- 博客 ---------- */

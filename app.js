@@ -1735,6 +1735,54 @@ async function uploadFiles(files) {
     }
   }
 
+  async function openPublicDisk() {
+    const modal = $("#publicModal");
+    const list = $("#pubList");
+    modal.hidden = false;
+    list.textContent = "加载中…";
+
+    try {
+      const data = await api("public/files");
+      const items = data.items || [];
+      $("#pubSub").textContent = items.length ? "共 " + items.length + " 个文件，所有人可见" : "还没有人上传";
+      list.textContent = "";
+
+      if (!items.length) {
+        const empty = document.createElement("div");
+        empty.className = "state";
+        empty.style.padding = "30px 10px";
+        empty.textContent = "共享网盘是空的，传第一个吧";
+        list.append(empty);
+        return;
+      }
+
+      items.forEach((it) => {
+        const row = document.createElement("div");
+        row.className = "pub-item";
+
+        const nm = document.createElement("span");
+        nm.className = "pi-name";
+        nm.textContent = it.name;
+
+        const meta = document.createElement("span");
+        meta.className = "pi-meta";
+        meta.textContent = humanSize(it.size);
+
+        const dl = document.createElement("a");
+        dl.className = "btn btn-ghost btn-sm";
+        dl.textContent = "下载";
+        dl.href = "/api/public/download?name=" + encodeURIComponent(it.name);
+        dl.target = "_blank";
+        dl.rel = "noopener";
+
+        row.append(nm, meta, dl);
+        list.append(row);
+      });
+    } catch (err) {
+      list.textContent = err.message || "读取失败";
+    }
+  }
+
   function initPrefs() {
     const modal = $("#prefsModal");
     if (!modal) return;
@@ -1924,6 +1972,59 @@ async function uploadFiles(files) {
     if (mm) {
       $("#moveClose").addEventListener("click", () => { mm.hidden = true; });
       mm.addEventListener("click", (e) => { if (e.target === mm) mm.hidden = true; });
+    }
+
+    const pubBtn = $("#btnPublic");
+    if (pubBtn) {
+      pubBtn.addEventListener("click", openPublicDisk);
+
+      $("#pubClose").addEventListener("click", () => { $("#publicModal").hidden = true; });
+      $("#publicModal").addEventListener("click", (e) => {
+        if (e.target === $("#publicModal")) $("#publicModal").hidden = true;
+      });
+
+      const pubFile = $("#pubFile");
+      $("#pubUpload").addEventListener("click", () => pubFile.click());
+      pubFile.addEventListener("change", async () => {
+        const file = pubFile.files && pubFile.files[0];
+        pubFile.value = "";
+        if (!file) return;
+        if (file.size > 90 * 1024 * 1024) return toast("共享网盘单文件最大 90MB");
+        toast("上传中…");
+        try {
+          const fd = new FormData();
+          fd.append("file", file);
+          await api("public/upload", { method: "POST", body: fd });
+          toast("已传到共享网盘");
+          openPublicDisk();
+        } catch (err) {
+          toast(err.message || "上传失败");
+        }
+      });
+
+      $("#pubFromMine").addEventListener("click", async () => {
+        // 从自己网盘选一个文件复制
+        try {
+          const data = await api("files?path=");
+          const files = (data.items || []).filter((it) => it.type === "file");
+          if (!files.length) return toast("你的网盘根目录没有文件");
+
+          const name = await askInput(
+            "输入要复制的文件名（根目录）：",
+            files[0].name
+          );
+          if (name === null) return;
+          const target = files.find((f) => f.name === name);
+          if (!target) return toast("没找到这个文件");
+
+          toast("复制中…");
+          await api("public/copy", { method: "POST", body: { path: target.path, name: target.name } });
+          toast("已复制到共享网盘");
+          openPublicDisk();
+        } catch (err) {
+          toast(err.message || "复制失败");
+        }
+      });
     }
 
     const qrModal = $("#qrModal");

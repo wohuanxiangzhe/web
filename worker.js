@@ -1633,6 +1633,8 @@ async function createShare(request, env) {
       ? "multi"
       : body?.kind === "release"
       ? "release"
+      : body?.kind === "release-multipart"
+      ? "release-multipart"
       : body?.kind === "folder"
       ? "folder"
       : "repo";
@@ -1663,6 +1665,9 @@ async function createShare(request, env) {
       headers: githubHeaders(settings.token),
     });
     if (!head.ok) return json({ error: "not_found", message: "文件夹不存在" }, 404);
+  } else if (kind === "release-multipart") {
+    path = name;
+    size = Number(body?.size) || 0;
   } else if (kind === "release") {
     assetId = Number(body?.asset_id);
     if (!assetId) return json({ error: "bad_asset" }, 400);
@@ -2967,6 +2972,44 @@ async function getShare(token, rest, request, env) {
   const dir = safeRelPath(query.get("dir") || "");
   const fileRaw = query.get("f") || "";
   const file = fileRaw ? safeName(fileRaw) : "";
+
+  if (row.kind === "release-multipart") {
+    const parts = await releaseMultipartAssets(env, settings, { id: row.user_id }, row.path);
+    if (!parts.length) return json({ error: "not_found", message: "文件不存在" }, 404);
+
+    const stream = new ReadableStream({
+      async start(controller) {
+        try {
+          for (const part of parts) {
+            const res = await fetch(
+              `https://api.github.com/repos/${encodeURIComponent(settings.owner)}/${encodeURIComponent(
+                settings.name
+              )}/releases/assets/${part.id}`,
+              { headers: { ...githubHeaders(settings.token), Accept: "application/octet-stream" } }
+            );
+            if (!res.ok || !res.body) continue;
+            const reader = res.body.getReader();
+            while (true) {
+              const { done, value } = await reader.read();
+              if (done) break;
+              controller.enqueue(value);
+            }
+          }
+        } catch {
+          /* 中断结束 */
+        }
+        controller.close();
+      },
+    });
+
+    return new Response(stream, {
+      headers: {
+        "Content-Type": guessMime(row.name, "application/octet-stream"),
+        "Content-Disposition": `attachment; filename*=UTF-8''${encodeURIComponent(row.name)}`,
+        "Cache-Control": "private, no-store",
+      },
+    });
+  }
 
   if (row.kind === "multi") {
     let items = [];

@@ -139,7 +139,7 @@ function readCookie(request, name) {
 }
 
 const sessionCookie = (token) =>
-  `${SESSION_COOKIE}=${token}; Path=/; HttpOnly; SameSite=Lax; Max-Age=${SESSION_SECONDS}`;
+  `${SESSION_COOKIE}=${token}; Path=/; HttpOnly; SameSite=Lax; Secure; Max-Age=${SESSION_SECONDS}`;
 
 const clearCookie = () =>
   `${SESSION_COOKIE}=; Path=/; HttpOnly; SameSite=Lax; Max-Age=0`;
@@ -389,6 +389,16 @@ async function fetchReleaseAsset(env, settings, assetId) {
   );
 }
 
+async function logLoginFail(env, ipHashValue) {
+  try {
+    await env.DB.prepare(`INSERT INTO login_log (ip_hash, created_at) VALUES (?1, ?2)`)
+      .bind(ipHashValue, new Date().toISOString())
+      .run();
+  } catch {
+    /* 记不上不影响登录 */
+  }
+}
+
 async function logActivity(env, user, action, name, size, path) {
   try {
     await env.DB.prepare(
@@ -565,6 +575,23 @@ async function register(request, env) {
 }
 
 async function login(request, env) {
+  const clientIp = await ipHash(request);
+
+  // 登录失败限流：同一 IP 5 分钟内最多 10 次失败
+  try {
+    const fiveMinAgo = new Date(Date.now() - 5 * 60 * 1000).toISOString();
+    const fails = await env.DB.prepare(
+      `SELECT COUNT(*) AS n FROM login_log WHERE ip_hash = ?1 AND created_at > ?2`
+    )
+      .bind(clientIp, fiveMinAgo)
+      .first();
+    if ((Number(fails?.n) || 0) >= 10) {
+      return json({ error: "rate_limited", message: "尝试太多次，等几分钟再试" }, 429);
+    }
+  } catch {
+    /* 表不存在时跳过 */
+  }
+
   const body = await request.json().catch(() => null);
   const username = String(body?.username || "").trim();
   const password = String(body?.password || "");
@@ -575,10 +602,14 @@ async function login(request, env) {
     .bind(username)
     .first();
 
-  if (!row) return json({ error: "bad_credentials", message: "用户名或密码不对" }, 401);
+  if (!row) {
+    await logLoginFail(env, clientIp);
+    return json({ error: "bad_credentials", message: "用户名或密码不对" }, 401);
+  }
 
   const hash = await hashPassword(password, row.salt);
   if (!safeEqual(hash, row.hash)) {
+    await logLoginFail(env, clientIp);
     return json({ error: "bad_credentials", message: "用户名或密码不对" }, 401);
   }
 
@@ -594,6 +625,56 @@ async function logout(request, env) {
   const token = readCookie(request, SESSION_COOKIE);
   if (token) await env.DB.prepare(`DELETE FROM sessions WHERE token = ?1`).bind(token).run();
   return json({ ok: true }, 200, { "Set-Cookie": clearCookie() });
+}
+
+async function boot(request, env) {
+  const user = await currentUser(request, env);
+  const settings = await getSettings(env);
+
+  let extra = null;
+  if (user) {
+    try {
+      extra = await env.DB.prepare(`SELECT resume_enabled, qq FROM users WHERE id = ?1`)
+        .bind(user.id)
+        .first();
+    } catch {
+      extra = null;
+    }
+  }
+
+  let hasAvatar = false;
+  if (user && settings.owner) {
+    try {
+      const dir = await fetch(
+        githubContentsUrl(settings.owner, settings.name, settings.branch, "_avatars"),
+        { headers: githubHeaders(settings.token) }
+      );
+      if (dir.ok) {
+        const list = await dir.json();
+        hasAvatar = (Array.isArray(list) ? list : []).some((f) => f.name.startsWith(`u_${user.id}.`));
+      }
+    } catch {
+      /* 忽略 */
+    }
+  }
+
+  return json({
+    user: user
+      ? {
+          id: user.id,
+          username: user.username,
+          admin: isAdmin(user),
+          role: user.role,
+          resume: Number(extra?.resume_enabled) === 1,
+          qq: extra?.qq || "",
+          avatar: hasAvatar,
+        }
+      : null,
+    site: {
+      repo: publicRepo(settings),
+      writable: Boolean(settings.token),
+    },
+  });
 }
 
 async function me(request, env) {
@@ -1858,6 +1939,61 @@ async function chatList(request, env) {
   });
 }
 
+async function chatWait(request, env) {
+  const user = await currentUser(request, env);
+  if (!user) return json({ error: "unauthorized", message: "请先登录" }, 401);
+
+  const settings = await getSettings(env);
+  if (!settings.owner) return json({ error: "no_repo" }, 400);
+
+  const since = Number(new URL(request.url).searchParams.get("since")) || 0;
+  const deadline = Date.now() + 22000;
+
+  async function onlineCount() {
+    try {
+      const fiveMinAgo = new Date(Date.now() - 5 * 60 * 1000).toISOString();
+      const row = await env.DB.prepare(
+        `SELECT COUNT(*) AS n FROM users WHERE last_seen > ?1 AND banned = 0`
+      )
+        .bind(fiveMinAgo)
+        .first();
+      return Number(row?.n) || 0;
+    } catch {
+      return 0;
+    }
+  }
+
+  while (Date.now() < deadline) {
+    // 先查 D1 的轻量索引，避免每次都读 GitHub 文件
+    let lastId = 0;
+    try {
+      const meta = await env.DB.prepare(`SELECT last_id FROM chat_meta WHERE id = 1`).first();
+      lastId = Number(meta?.last_id) || 0;
+    } catch {
+      lastId = 0;
+    }
+
+    if (lastId > since) {
+      try {
+        const data = await readChatFile(env, settings);
+        const items = data.items.filter((m) => Number(m.id) > since).slice(0, 100);
+        return json({
+          ok: true,
+          items,
+          lastId: items.length ? items[items.length - 1].id : since,
+          online: await onlineCount(),
+        });
+      } catch {
+        return json({ error: "read_failed" }, 502);
+      }
+    }
+
+    await new Promise((r) => setTimeout(r, 2000));
+  }
+
+  return json({ ok: true, items: [], lastId: since, timeout: true, online: await onlineCount() });
+}
+
 async function chatOnline(request, env) {
   const user = await currentUser(request, env);
   if (!user) return json({ error: "unauthorized" }, 401);
@@ -1918,6 +2054,18 @@ async function chatSend(request, env) {
         if (put.status === 409 || put.status === 422) continue;
         return json({ error: "write_failed", status: put.status }, 502);
       }
+
+      try {
+        await env.DB.prepare(
+          `INSERT INTO chat_meta (id, last_id) VALUES (1, ?1)
+           ON CONFLICT(id) DO UPDATE SET last_id = excluded.last_id`
+        )
+          .bind(nextId)
+          .run();
+      } catch {
+        /* 索引失败不影响发送 */
+      }
+
       return json({ ok: true, ...msg }, 201);
     } catch {
       if (attempt === 1) return json({ error: "write_failed" }, 502);
@@ -3354,6 +3502,7 @@ const ROUTES = {
   "POST login": login,
   "POST logout": logout,
   "GET me": me,
+  "GET boot": boot,
   "GET site": getSite,
   "POST site": saveSite,
   "GET files": listFiles,
@@ -3367,6 +3516,7 @@ const ROUTES = {
   "POST delete": deleteFile,
   "GET search": searchFiles,
   "GET chat": chatList,
+  "GET chat/wait": chatWait,
   "GET chat/online": chatOnline,
   "GET chat/users": chatUsers,
   "POST chat": chatSend,

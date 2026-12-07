@@ -928,6 +928,21 @@
   let activeUploads = 0;
   const MAX_CONCURRENT = 2;
 
+  function formatSpeed(bps) {
+    if (!bps || !isFinite(bps)) return "";
+    if (bps >= 1048576) return (bps / 1048576).toFixed(1) + " MB/s";
+    if (bps >= 1024) return Math.round(bps / 1024) + " KB/s";
+    return Math.round(bps) + " B/s";
+  }
+
+  function formatEta(sec) {
+    if (!sec || !isFinite(sec) || sec <= 0) return "";
+    if (sec < 60) return Math.round(sec) + " 秒";
+    const m = Math.floor(sec / 60);
+    const s = Math.round(sec % 60);
+    return m + " 分 " + s + " 秒";
+  }
+
   function renderQueue() {
     const box = $("#uploadQueue");
     if (!box) return;
@@ -945,7 +960,14 @@
 
       const pct = document.createElement("span");
       pct.className = "uq-pct";
-      pct.textContent = job.status === "waiting" ? "排队中" : Math.round(job.progress * 100) + "%";
+      if (job.status === "waiting") {
+        pct.textContent = "排队中";
+      } else {
+        const bits = [Math.round(job.progress * 100) + "%"];
+        if (job.speed) bits.push(formatSpeed(job.speed));
+        if (job.eta) bits.push("剩余 " + formatEta(job.eta));
+        pct.textContent = bits.join(" · ");
+      }
 
       const cancel = document.createElement("button");
       cancel.className = "uq-cancel";
@@ -995,16 +1017,34 @@
       }
 
       let res;
+      const onProgress = (ratio) => {
+        const now = Date.now();
+        if (!job.startedAt) {
+          job.startedAt = now;
+          job.lastTime = now;
+          job.lastBytes = 0;
+        }
+        const dt = (now - job.lastTime) / 1000;
+        const bytes = file.size * ratio;
+
+        if (dt >= 0.6) {
+          const delta = bytes - job.lastBytes;
+          if (delta > 0) {
+            job.speed = delta / dt;
+            job.eta = job.speed > 0 ? (file.size - bytes) / job.speed : 0;
+          }
+          job.lastTime = now;
+          job.lastBytes = bytes;
+        }
+
+        job.progress = ratio;
+        renderQueue();
+      };
+
       if (file.size > MAX_UPLOAD) {
-        res = await uploadChunked(file, job.dir, (ratio) => {
-          job.progress = ratio;
-          renderQueue();
-        }, job);
+        res = await uploadChunked(file, job.dir, onProgress, job);
       } else {
-        res = await uploadOne(file, job.dir, (ratio) => {
-          job.progress = ratio;
-          renderQueue();
-        }, job);
+        res = await uploadOne(file, job.dir, onProgress, job);
       }
 
       job.status = "done";
@@ -2258,6 +2298,9 @@
   }
 
   function downloadUrl(item) {
+    if (item.kind === "release-multipart") {
+      return "/api/release-multipart?name=" + encodeURIComponent(item.name);
+    }
     const repo = pan.repo;
     if (item.kind === "release" && item.asset_id) {
       return "/api/asset?id=" + encodeURIComponent(item.asset_id) + "&dl=1&name=" + encodeURIComponent(item.name);

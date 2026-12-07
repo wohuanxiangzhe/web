@@ -857,7 +857,8 @@ async function listFiles(request, env) {
           it.name !== "_avatars" &&
           it.name !== "_chat" &&
           it.name !== "_quick" &&
-          it.name !== STICKER_DIR
+          it.name !== STICKER_DIR &&
+          it.name !== PUBLIC_DIR
       )
       .map((it) => ({
         name: it.name,
@@ -1845,7 +1846,8 @@ async function renderFolderShare(env, settings, row, dir, code) {
           it.name !== "_avatars" &&
           it.name !== "_chat" &&
           it.name !== "_quick" &&
-          it.name !== STICKER_DIR
+          it.name !== STICKER_DIR &&
+          it.name !== PUBLIC_DIR
       )
       .sort((a, b) => (a.type === b.type ? a.name.localeCompare(b.name, "zh-CN") : a.type === "dir" ? -1 : 1));
   }
@@ -2377,6 +2379,166 @@ async function cleanupQuick(env, settings) {
   } catch {
     /* 清理失败不影响上传 */
   }
+}
+
+/* ---------- 共享网盘 ---------- */
+
+const PUBLIC_DIR = "_public";
+
+async function publicFiles(request, env) {
+  const user = await currentUser(request, env);
+  if (!user) return json({ error: "unauthorized", message: "请先登录" }, 401);
+
+  const settings = await getSettings(env);
+  if (!settings.owner) return json({ error: "no_repo" }, 400);
+
+  const sub = safeRelPath(new URL(request.url).searchParams.get("path") || "");
+  const target = sub ? `${PUBLIC_DIR}/${sub}` : PUBLIC_DIR;
+
+  const res = await fetch(githubContentsUrl(settings.owner, settings.name, settings.branch, target), {
+    headers: githubHeaders(settings.token),
+  });
+  if (res.status === 404) return json({ ok: true, path: sub, items: [] });
+  if (!res.ok) return json({ error: "github_error" }, 502);
+
+  const data = await res.json();
+  const items = (Array.isArray(data) ? data : [data])
+    .filter((it) => it && (it.type === "file" || it.type === "dir"))
+    .map((it) => ({
+      name: it.name,
+      path: sub ? `${sub}/${it.name}` : it.name,
+      fullPath: it.path,
+      type: it.type,
+      size: it.size || 0,
+      sha: it.sha,
+      kind: "public",
+      uploader: it.name.includes("__") ? it.name.split("__")[0] : "",
+    }));
+
+  return json({ ok: true, path: sub, items });
+}
+
+async function publicUpload(request, env) {
+  const user = await currentUser(request, env);
+  if (!user) return json({ error: "unauthorized", message: "请先登录" }, 401);
+
+  const settings = await getSettings(env);
+  if (!settings.owner || !settings.token) return json({ error: "no_write" }, 400);
+
+  let form;
+  try {
+    form = await request.formData();
+  } catch {
+    return json({ error: "bad_form" }, 400);
+  }
+
+  const file = form.get("file");
+  if (!file || typeof file === "string") return json({ error: "no_file" }, 400);
+  if (file.size > MAX_RELEASE_UPLOAD) {
+    return json({ error: "too_large", message: "共享网盘单文件最大 90MB" }, 413);
+  }
+
+  const name = `${user.username}__${safeName(file.name)}`;
+  const path = `${PUBLIC_DIR}/${name}`;
+
+  if (file.size > RELEASE_THRESHOLD) {
+    try {
+      const asset = await uploadToRelease(file, user, `public__${safeName(file.name)}`, env, settings);
+      return json({ ok: true, name: safeName(file.name), size: asset.size, kind: "release" });
+    } catch (err) {
+      return json({ error: "upload_failed", message: String(err).slice(0, 160) }, 502);
+    }
+  }
+
+  const content = await toBase64(file);
+  const res = await putContent(env, settings, path, content, `public upload ${name}`);
+  if (!res.ok) return json({ error: "upload_failed", status: res.status }, 502);
+
+  await logActivity(env, user, "public-upload", name, file.size, path);
+  return json({ ok: true, name: safeName(file.name), size: file.size, kind: "public" });
+}
+
+async function publicCopy(request, env) {
+  const user = await currentUser(request, env);
+  if (!user) return json({ error: "unauthorized", message: "请先登录" }, 401);
+
+  const settings = await getSettings(env);
+  if (!settings.owner || !settings.token) return json({ error: "no_write" }, 400);
+
+  const body = await request.json().catch(() => null);
+  const rel = safeRelPath(body?.path || "");
+  const name = safeName(body?.name || "");
+  if (!rel || !name) return json({ error: "bad_path" }, 400);
+
+  const source = `${userDir(user)}/${rel}`;
+  const target = `${PUBLIC_DIR}/${user.username}__${name}`;
+
+  const raw = await fetch(githubRawUrl(settings.owner, settings.name, settings.branch, source), {
+    headers: githubHeaders(settings.token),
+  });
+  if (!raw.ok) return json({ error: "source_not_found" }, 404);
+
+  const buf = await raw.arrayBuffer();
+  const bytes = new Uint8Array(buf);
+  let binary = "";
+  const chunk = 0x8000;
+  for (let i = 0; i < bytes.length; i += chunk) {
+    binary += String.fromCharCode.apply(null, bytes.subarray(i, i + chunk));
+  }
+  const content = btoa(binary);
+
+  const res = await putContent(env, settings, target, content, `public copy ${name}`);
+  if (!res.ok) return json({ error: "copy_failed", status: res.status }, 502);
+
+  await logActivity(env, user, "public-copy", name, buf.byteLength, target);
+  return json({ ok: true, name, size: buf.byteLength });
+}
+
+async function publicDownload(request, env) {
+  const user = await currentUser(request, env);
+  if (!user) return json({ error: "unauthorized" }, 401);
+
+  const settings = await getSettings(env);
+  if (!settings.owner) return json({ error: "no_repo" }, 400);
+
+  const name = safeName(new URL(request.url).searchParams.get("name") || "");
+  if (!name) return json({ error: "bad_name" }, 400);
+
+  const path = `${PUBLIC_DIR}/${name}`;
+  const raw = await fetch(githubRawUrl(settings.owner, settings.name, settings.branch, path), {
+    headers: githubHeaders(settings.token),
+  });
+  if (!raw.ok) return json({ error: "not_found" }, 404);
+
+  return new Response(raw.body, {
+    headers: {
+      "Content-Type": guessMime(name, "application/octet-stream"),
+      "Content-Disposition": `attachment; filename*=UTF-8''${encodeURIComponent(name.replace(/^[^_]+__/, ""))}`,
+      "Cache-Control": "private, no-store",
+    },
+  });
+}
+
+async function publicDelete(request, env) {
+  const user = await currentUser(request, env);
+  if (!user) return json({ error: "unauthorized" }, 401);
+
+  const settings = await getSettings(env);
+  if (!settings.owner || !settings.token) return json({ error: "no_write" }, 400);
+
+  const body = await request.json().catch(() => null);
+  const name = safeName(body?.name || "");
+  if (!name) return json({ error: "bad_name" }, 400);
+
+  const path = `${PUBLIC_DIR}/${name}`;
+  const mine = name.startsWith(user.username + "__");
+  if (!mine && !isAdmin(user)) {
+    return json({ error: "forbidden", message: "只能删自己传的" }, 403);
+  }
+
+  const ok = await deletePath(env, settings, path, `public delete ${name}`);
+  if (!ok) return json({ error: "delete_failed" }, 502);
+  return json({ ok: true });
 }
 
 async function quickShare(request, env) {
@@ -3876,6 +4038,11 @@ const ROUTES = {
   "GET post": postGet,
   "POST post": postSave,
   "POST post/delete": postDelete,
+  "GET public/files": publicFiles,
+  "POST public/upload": publicUpload,
+  "POST public/copy": publicCopy,
+  "POST public/delete": publicDelete,
+  "GET public/download": publicDownload,
   "POST quick": quickShare,
   "GET quick/history": quickHistory,
   "POST avatar": uploadAvatar,

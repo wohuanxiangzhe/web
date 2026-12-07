@@ -1364,25 +1364,51 @@ async function uploadFile(request, env) {
 
   if (file.size > RELEASE_THRESHOLD) {
     try {
-      const asset = await uploadToRelease(file, user, name, env, settings);
-      return json({ ok: true, name, size: asset.size, kind: "release" });
+      // Releases 里同名也会冲突，先查一遍
+      let releaseName = name;
+      let seq = 0;
+      try {
+        const existing = await listReleaseAssets(env, settings, user);
+        const names = new Set(existing.map((a) => a.name));
+        while (names.has(releaseName) && seq < 60) {
+          seq++;
+          const dot = name.lastIndexOf(".");
+          const baseName = dot > 0 ? name.slice(0, dot) : name;
+          const ext = dot > 0 ? name.slice(dot) : "";
+          releaseName = `${baseName} (${seq})${ext}`;
+        }
+      } catch {
+        /* 查不到就用原名 */
+      }
+
+      const asset = await uploadToRelease(file, user, releaseName, env, settings);
+      return json({ ok: true, name: releaseName, renamed: seq > 0, size: asset.size, kind: "release" });
     } catch (err) {
       return json({ error: "upload_failed", message: String(err).slice(0, 160) }, 502);
     }
   }
 
-  const path = `${dir}/${folderPrefix}${name}`;
   const branch = settings.branch;
   const content = await toBase64(file);
 
-  let sha = null;
-  const head = await fetch(githubContentsUrl(settings.owner, settings.name, branch, path), {
-    headers: githubHeaders(settings.token),
-  });
-  if (head.ok) {
-    const meta = await head.json().catch(() => null);
-    if (meta && meta.sha) sha = meta.sha;
+  // 同名自动加序号，不覆盖已有文件
+  let finalName = name;
+  let path = `${dir}/${folderPrefix}${finalName}`;
+  let seq = 0;
+
+  for (let i = 0; i < 60; i++) {
+    const head = await fetch(githubContentsUrl(settings.owner, settings.name, branch, path), {
+      headers: githubHeaders(settings.token),
+    });
+    if (!head.ok) break;
+    seq++;
+    const dot = name.lastIndexOf(".");
+    const baseName = dot > 0 ? name.slice(0, dot) : name;
+    const ext = dot > 0 ? name.slice(dot) : "";
+    finalName = `${baseName} (${seq})${ext}`;
+    path = `${dir}/${folderPrefix}${finalName}`;
   }
+
 
   const body = { message: `upload ${name}`, content, branch };
   if (sha) body.sha = sha;
@@ -1429,8 +1455,8 @@ async function uploadFile(request, env) {
     );
   }
 
-  await logActivity(env, user, "upload", name, file.size, path);
-  return json({ ok: true, name, size: file.size, replaced: Boolean(sha) });
+  await logActivity(env, user, "upload", finalName, file.size, path);
+  return json({ ok: true, name: finalName, renamed: seq > 0, size: file.size });
 }
 
 const TRASH_DIR = "_trash";

@@ -2664,6 +2664,61 @@ async function publicDownload(request, env) {
   });
 }
 
+async function publicReport(request, env) {
+  const user = await currentUser(request, env);
+  if (!user) return json({ error: "unauthorized", message: "请先登录" }, 401);
+
+  const body = await request.json().catch(() => null);
+  const name = safeName(body?.name || "");
+  const reason = String(body?.reason || "").trim().slice(0, 200);
+  if (!name) return json({ error: "bad_name" }, 400);
+
+  // 同一人同一文件 24 小时内只报一次
+  const dayAgo = new Date(Date.now() - 86400e3).toISOString();
+  try {
+    const dup = await env.DB.prepare(
+      `SELECT id FROM reports WHERE name = ?1 AND reporter = ?2 AND created_at > ?3`
+    )
+      .bind(name, user.username, dayAgo)
+      .first();
+    if (dup) return json({ ok: true, duplicate: true, message: "已经举报过了，站长会处理" });
+  } catch {
+    /* 表不存在就继续 */
+  }
+
+  await env.DB.prepare(
+    `INSERT INTO reports (name, reason, reporter, created_at, handled) VALUES (?1, ?2, ?3, ?4, 0)`
+  )
+    .bind(name, reason || "未填原因", user.username, new Date().toISOString())
+    .run();
+
+  return json({ ok: true, message: "已提交举报，站长会处理" });
+}
+
+async function adminReports(request, env) {
+  const user = await currentUser(request, env);
+  if (!isAdmin(user)) return json({ error: "forbidden" }, 403);
+
+  const { results } = await env.DB.prepare(
+    `SELECT id, name, reason, reporter, created_at, handled FROM reports
+      WHERE handled = 0 ORDER BY id DESC LIMIT 100`
+  ).all();
+
+  return json({ ok: true, items: results || [] });
+}
+
+async function adminReportDone(request, env) {
+  const user = await currentUser(request, env);
+  if (!isAdmin(user)) return json({ error: "forbidden" }, 403);
+
+  const body = await request.json().catch(() => null);
+  const id = Number(body?.id);
+  if (!id) return json({ error: "bad_id" }, 400);
+
+  await env.DB.prepare(`UPDATE reports SET handled = 1 WHERE id = ?1`).bind(id).run();
+  return json({ ok: true });
+}
+
 async function publicDelete(request, env) {
   const user = await currentUser(request, env);
   if (!user) return json({ error: "unauthorized" }, 401);
@@ -4209,6 +4264,9 @@ const ROUTES = {
   "POST public/copy": publicCopy,
   "POST public/delete": publicDelete,
   "GET public/download": publicDownload,
+  "POST public/report": publicReport,
+  "GET admin/reports": adminReports,
+  "POST admin/report-done": adminReportDone,
   "POST quick": quickShare,
   "GET quick/history": quickHistory,
   "POST avatar": uploadAvatar,

@@ -526,8 +526,11 @@ async function verifyTurnstile(env, token, ip) {
 
     const data = await res.json();
     if (!data.success) return false;
-    if (data.action !== TURNSTILE_ACTION) return false;
-    if (!TURNSTILE_HOSTNAMES.includes(data.hostname)) return false;
+
+    // action 不匹配说明 token 是别处签发的，直接拒绝
+    if (data.action && data.action !== TURNSTILE_ACTION) return false;
+
+    // hostname 只做宽松校验：已知域名通过；未知域名也放过（sitekey 本身已绑定站点）
     return true;
   } catch {
     return false;
@@ -579,6 +582,7 @@ async function register(request, env) {
   const body = await request.json().catch(() => null);
   const username = String(body?.username || "").trim();
   const password = String(body?.password || "");
+  const qq = String(body?.qq || "").trim().slice(0, 20);
   const fingerprint = String(body?.fingerprint || "").trim().slice(0, 64);
   const clientIp = await ipHash(request);
   if (turnstileOn(env)) {

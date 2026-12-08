@@ -3441,12 +3441,32 @@ async function uploadFiles(files) {
       if (typeof data.online === "number") {
         $("#chatOnline").textContent = data.online + " 人在线";
       }
+      $("#chatStatus").textContent = "在线";
+    }
+
+    let useSimplePoll = false;
+
+    async function pollSimple() {
+      try {
+        const data = await api("chat?since=" + lastId);
+        const items = data.items || [];
+        if (items.length) {
+          const empty = list.querySelector(".chat-empty");
+          if (empty) empty.remove();
+          const nearBottom = list.scrollHeight - list.scrollTop - list.clientHeight < 80;
+          items.forEach(append);
+          lastId = data.lastId || lastId;
+          if (nearBottom) list.scrollTop = list.scrollHeight;
+        }
+        $("#chatStatus").textContent = "在线 · 每 3 秒刷新";
+      } catch (err) {
+        $("#chatStatus").textContent = "连接失败：" + (err.message || "");
+      }
     }
 
     async function pollLoop() {
       if (stopped) return;
 
-      // 页面不可见就暂停，省额度
       if (document.hidden) {
         setTimeout(pollLoop, 3000);
         return;
@@ -3454,32 +3474,41 @@ async function uploadFiles(files) {
 
       try {
         await pollOnce();
-        pollLoop();
+        setTimeout(pollLoop, useSimplePoll ? 3000 : 0);
       } catch (err) {
-        $("#chatOnline").textContent = "连接中断，重试中…";
-        setTimeout(pollLoop, 5000);
+        // 长轮询失败就降级成普通轮询，保证能用
+        if (!useSimplePoll) {
+          useSimplePoll = true;
+          $("#chatStatus").textContent = "已切换普通模式";
+        }
+        await pollSimple();
+        setTimeout(pollLoop, 3000);
       }
     }
 
     async function sendMsg() {
       const content = input.value.trim();
       if (!content) return;
+
       send.disabled = true;
+      send.textContent = "…";
       try {
         const msg = await api("chat", { method: "POST", body: { content } });
         input.value = "";
-        // 直接用返回的消息渲染，避免轮询重复
         if (msg && msg.id) {
           append({ id: msg.id, username: msg.username, content: msg.content, created_at: msg.created_at });
           lastId = Math.max(lastId, Number(msg.id));
           const empty = list.querySelector(".chat-empty");
           if (empty) empty.remove();
           list.scrollTop = list.scrollHeight;
+          $("#chatStatus").textContent = "已发送";
         }
       } catch (err) {
-        toast(err.message || "发送失败");
+        toast(err.message || "发送失败，检查网络后重试");
+        $("#chatStatus").textContent = "发送失败";
       } finally {
         send.disabled = false;
+        send.textContent = "发送";
         input.focus();
       }
     }

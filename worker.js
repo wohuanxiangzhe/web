@@ -2038,7 +2038,6 @@ async function chatWait(request, env) {
   if (!settings.owner) return json({ error: "no_repo" }, 400);
 
   const since = Number(new URL(request.url).searchParams.get("since")) || 0;
-  const deadline = Date.now() + 22000;
 
   async function onlineCount() {
     try {
@@ -2054,32 +2053,69 @@ async function chatWait(request, env) {
     }
   }
 
+  // 直接读文件返回（chat_meta 不可用时的降级路径）
+  async function readAndReturn() {
+    const data = await readChatFile(env, settings);
+    const items = data.items.filter((m) => Number(m.id) > since).slice(0, 100);
+    return json({
+      ok: true,
+      items,
+      lastId: items.length ? Number(items[items.length - 1].id) : since,
+      online: await onlineCount(),
+      fallback: true,
+    });
+  }
+
+  // 先确认 chat_meta 可用且有记录
+  let metaOk = false;
+  let cachedLastId = 0;
+  try {
+    const meta = await env.DB.prepare(`SELECT last_id FROM chat_meta WHERE id = 1`).first();
+    if (meta) {
+      metaOk = true;
+      cachedLastId = Number(meta.last_id) || 0;
+    }
+  } catch {
+    metaOk = false;
+  }
+
+  // 没有索引就用降级路径，立刻返回，不让前端干等
+  if (!metaOk) {
+    try {
+      return await readAndReturn();
+    } catch {
+      return json({ error: "read_failed", message: "聊天记录读取失败" }, 502);
+    }
+  }
+
+  if (cachedLastId > since) {
+    try {
+      return await readAndReturn();
+    } catch {
+      return json({ error: "read_failed", message: "聊天记录读取失败" }, 502);
+    }
+  }
+
+  // 有索引且没有新消息 → 挂起等待
+  const deadline = Date.now() + 18000;
   while (Date.now() < deadline) {
-    // 先查 D1 的轻量索引，避免每次都读 GitHub 文件
-    let lastId = 0;
+    await new Promise((r) => setTimeout(r, 1500));
+
+    let lastId = cachedLastId;
     try {
       const meta = await env.DB.prepare(`SELECT last_id FROM chat_meta WHERE id = 1`).first();
       lastId = Number(meta?.last_id) || 0;
     } catch {
-      lastId = 0;
+      /* 忽略 */
     }
 
     if (lastId > since) {
       try {
-        const data = await readChatFile(env, settings);
-        const items = data.items.filter((m) => Number(m.id) > since).slice(0, 100);
-        return json({
-          ok: true,
-          items,
-          lastId: items.length ? items[items.length - 1].id : since,
-          online: await onlineCount(),
-        });
+        return await readAndReturn();
       } catch {
         return json({ error: "read_failed" }, 502);
       }
     }
-
-    await new Promise((r) => setTimeout(r, 2000));
   }
 
   return json({ ok: true, items: [], lastId: since, timeout: true, online: await onlineCount() });

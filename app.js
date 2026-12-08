@@ -4058,15 +4058,20 @@ async function uploadFiles(files) {
 
     (async () => {
       try {
-        const { user } = await api("me");
+        const data = await api("boot");
+        const user = data.user;
+
         if (!user) {
           $("#chatGuest").hidden = false;
+          $("#chatStatus").textContent = "未登录";
           return;
         }
+
         myName = user.username;
         isAdminUser = Boolean(user.admin);
+        $("#chatGuest").hidden = true;
         $("#chatBody").hidden = false;
-        if (user.username) setUserChip(user.username, user);
+        setUserChip(user.username, user);
 
         const empty = document.createElement("div");
         empty.className = "chat-empty";
@@ -4308,7 +4313,8 @@ async function uploadFiles(files) {
 
     (async () => {
       try {
-        const { user } = await api("me");
+        const data = await api("boot");
+        const user = data.user;
         if (user) {
           setUserChip(user.username, user);
           isAdminUser = Boolean(user.admin);

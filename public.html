@@ -1,0 +1,60 @@
+<!doctype html>
+<html lang="zh-CN">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<title>共享网盘 · 幻想</title>
+<meta name="theme-color" content="#fbfbfd">
+<link rel="icon" href="/avatar.webp" type="image/webp">
+<link rel="manifest" href="/manifest.json">
+<link rel="stylesheet" href="/style.css">
+</head>
+<body data-page="public">
+
+<header class="nav" id="nav">
+  <a class="brand" href="/"><span class="brand-mark"><img src="/avatar.webp" alt=""></span>幻想</a>
+  <nav class="nav-links">
+    <a href="/">主页</a>
+    <a href="/chat.html">聊天室</a>
+    <a href="/blog.html">博客</a>
+    <a href="/pan.html">资源库</a>
+    <a href="/public.html" class="on">共享网盘</a>
+    <a href="/admin.html" class="admin-only" hidden>管理</a>
+  </nav>
+  <span class="user-chip" id="userChip" hidden>
+    <span class="ava" id="userAva">幻</span>
+    <span id="userName">—</span>
+  </span>
+  <button class="btn btn-ghost btn-sm" id="btnLogout" type="button" hidden>退出</button>
+</header>
+
+<main class="wrap pub-wrap">
+
+  <div class="state" id="pubGuest" hidden>
+    <b>共享网盘要登录才能用</b>
+    <div class="hint"><a class="btn btn-primary" href="/login.html">去登录</a></div>
+  </div>
+
+  <section id="pubBody" hidden>
+    <div class="pub-head">
+      <div>
+        <h2>共享网盘</h2>
+        <p class="pub-sub" id="pubSub">所有人可见、可上传</p>
+      </div>
+      <div class="pub-btns">
+        <button class="btn btn-primary btn-sm" id="pubUpload" type="button">上传到这里</button>
+        <button class="btn btn-ghost btn-sm" id="pubFromMine" type="button">从我的网盘传</button>
+        <button class="btn btn-ghost btn-sm" id="pubRefresh" type="button">刷新</button>
+      </div>
+    </div>
+
+    <input type="file" id="pubFile" hidden>
+    <div class="pub-list" id="pubList"></div>
+  </section>
+
+</main>
+
+<div class="toast" id="toast" role="status" aria-live="polite"></div>
+<script src="/app.js" defer></script>
+</body>
+</html>

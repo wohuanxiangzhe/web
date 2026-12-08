@@ -1815,6 +1815,7 @@ h1{font-size:1.5rem;margin:20px 0 6px;letter-spacing:-.02em;word-break:break-all
 .act{flex:none;font-size:.82rem;color:#0e7490;font-weight:600}
 .empty{padding:50px 20px;text-align:center;color:#8a8a9e;font-size:.88rem}
 .foot{margin-top:22px;text-align:center;color:#b4b4c4;font-size:.74rem}
+.zip-btn{display:block;margin:18px auto 0;max-width:280px;padding:13px;border-radius:12px;background:linear-gradient(135deg,#0891b2,#14b8a6);color:#fff;text-align:center;text-decoration:none;font-size:.92rem;font-weight:600;box-shadow:0 10px 24px -12px rgba(8,145,178,.7)}
 </style></head>
 <body><div class="wrap">
   <div class="brand"><span class="mark">幻</span>幻想 · 分享</div>
@@ -1822,6 +1823,7 @@ h1{font-size:1.5rem;margin:20px 0 6px;letter-spacing:-.02em;word-break:break-all
   <p class="sub">共 ${items.length} 项 · 有效期至 ${expireText}</p>
   ${dir ? `<div class="crumbs"><a href="${base}">全部文件</a><span class="sep">/</span>${crumbs}</div>` : ""}
   <div class="list">${rows || empty}</div>
+  <a class="zip-btn" href="?zip=1${codeQs}">当前文件夹打包下载</a>
   <div class="foot">由幻想分享 · 点条目直接下载</div>
 </div></body></html>`;
 }
@@ -2417,6 +2419,78 @@ async function cleanupQuick(env, settings) {
   }
 }
 
+
+/* ---------- ZIP 流式打包 ---------- */
+
+const CRC_TABLE = (() => {
+  const t = new Uint32Array(256);
+  for (let i = 0; i < 256; i++) {
+    let c = i;
+    for (let k = 0; k < 8; k++) c = c & 1 ? 0xedb88320 ^ (c >>> 1) : c >>> 1;
+    t[i] = c >>> 0;
+  }
+  return t;
+})();
+
+function crc32(buf) {
+  let c = 0xffffffff;
+  for (let i = 0; i < buf.length; i++) c = CRC_TABLE[(c ^ buf[i]) & 0xff] ^ (c >>> 8);
+  return (c ^ 0xffffffff) >>> 0;
+}
+
+function u16(n) { return [n & 0xff, (n >>> 8) & 0xff]; }
+function u32(n) { return [n & 0xff, (n >>> 8) & 0xff, (n >>> 16) & 0xff, (n >>> 24) & 0xff]; }
+
+function buildZip(entries) {
+  // entries: [{ name: Uint8Array, data: Uint8Array }]
+  const enc = new TextEncoder();
+  const parts = [];
+  const central = [];
+  let offset = 0;
+
+  for (const e of entries) {
+    const name = e.name;
+    const data = e.data;
+    const crc = crc32(data);
+
+    const local = new Uint8Array([
+      ...u32(0x04034b50),
+      ...u16(20), ...u16(0), ...u16(0),
+      ...u16(0), ...u16(0),
+      ...u32(crc), ...u32(data.length), ...u32(data.length),
+      ...u16(name.length), ...u16(0),
+    ]);
+
+    parts.push(local, name, data);
+
+    const cen = new Uint8Array([
+      ...u32(0x02014b50),
+      ...u16(20), ...u16(20), ...u16(0), ...u16(0),
+      ...u16(0), ...u16(0),
+      ...u32(crc), ...u32(data.length), ...u32(data.length),
+      ...u16(name.length), ...u16(0), ...u16(0),
+      ...u16(0), ...u16(0), ...u32(0),
+      ...u32(offset),
+    ]);
+
+    central.push(cen, name);
+    offset += local.length + name.length + data.length;
+  }
+
+  let centralSize = 0;
+  for (const c of central) centralSize += c.length;
+
+  const eocd = new Uint8Array([
+    ...u32(0x06054b50),
+    ...u16(0), ...u16(0),
+    ...u16(entries.length), ...u16(entries.length),
+    ...u32(centralSize), ...u32(offset),
+    ...u16(0),
+  ]);
+
+  return [...parts, ...central, eocd];
+}
+
 /* ---------- 共享网盘 ---------- */
 
 const PUBLIC_DIR = "_public";
@@ -2794,6 +2868,7 @@ h1{font-size:1.4rem;margin:18px 0 6px;letter-spacing:-.02em}
 .info i{font-size:.74rem;color:#8a8a9e;font-style:normal}
 .act{flex:none;font-size:.82rem;color:#0e7490;font-weight:600}
 .foot{margin-top:22px;text-align:center;color:#b4b4c4;font-size:.74rem}
+.zip-btn{display:block;margin:18px auto 0;max-width:280px;padding:13px;border-radius:12px;background:linear-gradient(135deg,#0891b2,#14b8a6);color:#fff;text-align:center;text-decoration:none;font-size:.92rem;font-weight:600;box-shadow:0 10px 24px -12px rgba(8,145,178,.7)}
 </style></head>
 <body><div class="wrap">
   <div class="brand"><span class="mark">幻</span>幻想 · 分享</div>
@@ -3202,7 +3277,11 @@ async function getShare(token, rest, request, env) {
 
   const query = new URL(request.url).searchParams;
 
-  if (row.code) {
+  // 提取码：通过后写一个 cookie，后续下载不用再带 code
+  const scCookie = "hx_sc_" + token.slice(0, 8);
+  const cookieOk = readCookie(request, scCookie) === "1";
+
+  if (row.code && !cookieOk) {
     const given = String(query.get("code") || "").trim();
     if (given !== row.code) {
       return new Response(shareCodePage(row, given ? "提取码不对" : ""), {
@@ -3210,6 +3289,12 @@ async function getShare(token, rest, request, env) {
       });
     }
   }
+
+  const setCodeCookie = row.code
+    ? {
+        "Set-Cookie": `${scCookie}=1; Path=/s/${token}; HttpOnly; SameSite=Lax; Secure; Max-Age=86400`,
+      }
+    : {};
 
   const settings = await getSettings(env);
   if (!settings.owner) return json({ error: "no_repo" }, 400);
@@ -3313,7 +3398,8 @@ async function getShare(token, rest, request, env) {
         },
       });
     }
-    return new Response(multiSharePage(row, items, String(query.get("code") || "")), {
+    const codeParam = String(query.get("code") || "");
+    return new Response(multiSharePage(row, items, codeParam), {
       headers: { "Content-Type": "text/html; charset=utf-8", "Cache-Control": "no-store" },
     });
   }

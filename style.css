@@ -2604,3 +2604,12 @@ body.dark .post-body pre { background: #0f0f18; }
 }
 .pub-item .pi-name { flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .pub-item .pi-meta { flex: none; font-size: 0.72rem; color: var(--ink-3); }
+
+/* 手机：提示条抬高，避免被底部导航/输入框挡住 */
+@media (max-width: 860px) {
+  .toast {
+    bottom: calc(96px + env(safe-area-inset-bottom, 0px));
+    z-index: 95;
+    max-width: 84vw;
+  }
+}

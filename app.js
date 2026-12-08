@@ -1796,57 +1796,113 @@ async function uploadFiles(files) {
 
     const list = $("#pubList");
 
+    let allItems = [];
+    let meIsAdmin = false;
+    let meName = "";
+
+    function render() {
+      const q = ($("#pubSearch").value || "").trim().toLowerCase();
+      const items = q
+        ? allItems.filter((it) => it.name.toLowerCase().includes(q))
+        : allItems;
+
+      list.textContent = "";
+
+      if (!items.length) {
+        const empty = document.createElement("div");
+        empty.className = "state";
+        empty.style.padding = "40px 10px";
+        empty.textContent = q ? "没找到匹配的文件" : "共享网盘是空的";
+        list.append(empty);
+        return;
+      }
+
+      items.forEach((it) => {
+        const row = document.createElement("div");
+        row.className = "pub-item";
+
+        const badge = document.createElement("span");
+        badge.className = "pi-badge";
+        badge.textContent = (it.name.split(".").pop() || "F").slice(0, 4).toUpperCase();
+
+        const nm = document.createElement("span");
+        nm.className = "pi-name";
+        nm.textContent = it.name.replace(/^[^_]+__/, "");
+
+        const uploader = it.name.includes("__") ? it.name.split("__")[0] : "";
+        const who = document.createElement("span");
+        who.className = "pi-meta";
+        who.textContent = uploader + " · " + humanSize(it.size);
+
+        const dl = document.createElement("a");
+        dl.className = "btn btn-ghost btn-sm";
+        dl.textContent = "下载";
+        dl.href = "/api/public/download?name=" + encodeURIComponent(it.name);
+        dl.target = "_blank";
+        dl.rel = "noopener";
+
+        row.append(badge, nm, who, dl);
+
+        // 自己传的或管理员：可删
+        if (meIsAdmin || (uploader && uploader === meName)) {
+          const del = document.createElement("button");
+          del.className = "btn btn-ghost btn-sm";
+          del.type = "button";
+          del.textContent = "删除";
+          del.addEventListener("click", async () => {
+            if (!window.confirm("删除「" + it.name.replace(/^[^_]+__/, "") + "」？")) return;
+            try {
+              await api("public/delete", { method: "POST", body: { name: it.name } });
+              toast("已删除");
+              load();
+            } catch (err) {
+              toast(err.message || "删除失败");
+            }
+          });
+          row.append(del);
+        }
+
+        // 别人的文件：可举报
+        if (uploader && uploader !== meName) {
+          const rep = document.createElement("button");
+          rep.className = "pub-report";
+          rep.type = "button";
+          rep.title = "举报这个文件";
+          rep.textContent = "举报";
+          rep.addEventListener("click", async () => {
+            const reason = await askInput("举报原因（可选）", "", "比如：违规内容");
+            if (reason === null) return;
+            try {
+              const r = await api("public/report", { method: "POST", body: { name: it.name, reason } });
+              toast(r.message || "已举报");
+            } catch (err) {
+              toast(err.message || "举报失败");
+            }
+          });
+          row.append(rep);
+        }
+
+        list.append(row);
+      });
+    }
+
     async function load() {
       list.textContent = "加载中…";
       try {
         const data = await api("public/files");
         const items = data.items || [];
+        allItems = items;
         $("#pubSub").textContent = items.length
           ? "共 " + items.length + " 个文件，所有人可见"
           : "还没有人上传，传第一个吧";
-        list.textContent = "";
-
-        if (!items.length) {
-          const empty = document.createElement("div");
-          empty.className = "state";
-          empty.style.padding = "40px 10px";
-          empty.textContent = "共享网盘是空的";
-          list.append(empty);
-          return;
-        }
-
-        items.forEach((it) => {
-          const row = document.createElement("div");
-          row.className = "pub-item";
-
-          const badge = document.createElement("span");
-          badge.className = "pi-badge";
-          badge.textContent = (it.name.split(".").pop() || "F").slice(0, 4).toUpperCase();
-
-          const nm = document.createElement("span");
-          nm.className = "pi-name";
-          nm.textContent = it.name.replace(/^[^_]+__/, "");
-
-          const who = document.createElement("span");
-          who.className = "pi-meta";
-          who.textContent = (it.name.includes("__") ? it.name.split("__")[0] : "") + " · " + humanSize(it.size);
-
-          const dl = document.createElement("a");
-          dl.className = "btn btn-ghost btn-sm";
-          dl.textContent = "下载";
-          dl.href = "/api/public/download?name=" + encodeURIComponent(it.name);
-          dl.target = "_blank";
-          dl.rel = "noopener";
-
-          row.append(badge, nm, who, dl);
-          list.append(row);
-        });
+        render();
       } catch (err) {
         list.textContent = err.message || "读取失败";
       }
     }
 
     $("#pubRefresh").addEventListener("click", load);
+    $("#pubSearch").addEventListener("input", render);
 
     const fileInput = $("#pubFile");
     $("#pubUpload").addEventListener("click", () => fileInput.click());
@@ -1896,6 +1952,8 @@ async function uploadFiles(files) {
           return;
         }
         $("#pubBody").hidden = false;
+        meName = user.username;
+        meIsAdmin = Boolean(user.admin);
         setUserChip(user.username, user);
         load();
       } catch {

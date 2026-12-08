@@ -3425,6 +3425,11 @@ async function uploadFiles(files) {
 
     let stopped = false;
 
+    function setStatus(text) {
+      const el = $("#chatStatus");
+      if (el) el.textContent = text;
+    }
+
     async function pollOnce() {
       const data = await api("chat/wait?since=" + lastId);
       const items = data.items || [];
@@ -3441,7 +3446,7 @@ async function uploadFiles(files) {
       if (typeof data.online === "number") {
         $("#chatOnline").textContent = data.online + " 人在线";
       }
-      $("#chatStatus").textContent = "在线";
+      setStatus("在线");
     }
 
     let useSimplePoll = false;
@@ -3458,9 +3463,9 @@ async function uploadFiles(files) {
           lastId = data.lastId || lastId;
           if (nearBottom) list.scrollTop = list.scrollHeight;
         }
-        $("#chatStatus").textContent = "在线 · 每 3 秒刷新";
+        setStatus("在线 · 每 3 秒刷新");
       } catch (err) {
-        $("#chatStatus").textContent = "连接失败：" + (err.message || "");
+        setStatus("连接失败：" + (err.message || ""));
       }
     }
 
@@ -3479,7 +3484,7 @@ async function uploadFiles(files) {
         // 长轮询失败就降级成普通轮询，保证能用
         if (!useSimplePoll) {
           useSimplePoll = true;
-          $("#chatStatus").textContent = "已切换普通模式";
+          setStatus("已切换普通模式");
         }
         await pollSimple();
         setTimeout(pollLoop, 3000);
@@ -3501,11 +3506,11 @@ async function uploadFiles(files) {
           const empty = list.querySelector(".chat-empty");
           if (empty) empty.remove();
           list.scrollTop = list.scrollHeight;
-          $("#chatStatus").textContent = "已发送";
+          setStatus("已发送");
         }
       } catch (err) {
         toast(err.message || "发送失败，检查网络后重试");
-        $("#chatStatus").textContent = "发送失败";
+        setStatus("发送失败");
       } finally {
         send.disabled = false;
         send.textContent = "发送";
@@ -4063,7 +4068,7 @@ async function uploadFiles(files) {
 
         if (!user) {
           $("#chatGuest").hidden = false;
-          $("#chatStatus").textContent = "未登录";
+          setStatus("未登录");
           return;
         }
 

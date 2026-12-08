@@ -186,21 +186,37 @@ async function createSession(env, userId) {
 
 /* ---------- 站点配置 ---------- */
 
+const __viewThrottle = new Map();
+let __settingsCache = null;
+let __settingsAt = 0;
+const SETTINGS_TTL = 10000;
+
+function invalidateSettings() {
+  __settingsCache = null;
+  __settingsAt = 0;
+}
+
 async function getSettings(env) {
+  const now = Date.now();
+  if (__settingsCache && now - __settingsAt < SETTINGS_TTL) return __settingsCache;
+
   const { results } = await env.DB.prepare(`SELECT key, value FROM settings`).all();
   const map = {};
   for (const row of results || []) map[row.key] = row.value;
-  return {
+  const out = {
     owner: map.repo_owner || "",
     name: map.repo_name || "",
     branch: map.repo_branch || "main",
     token: map.repo_token || "",
-    // 备用仓库：专门放分片大文件，避免撑爆主仓库
     owner2: map.repo2_owner || "",
     name2: map.repo2_name || "",
     branch2: map.repo2_branch || "main",
     token2: map.repo2_token || "",
   };
+
+  __settingsCache = out;
+  __settingsAt = now;
+  return out;
 }
 
 async function setSetting(env, key, value) {
@@ -210,6 +226,7 @@ async function setSetting(env, key, value) {
   )
     .bind(key, value)
     .run();
+  invalidateSettings();
 }
 
 // 分片大文件优先用备用仓库
@@ -322,7 +339,17 @@ async function getReleaseId(env, settings) {
   return rel.id;
 }
 
+let __relAssetsCache = null;
+let __relAssetsAt = 0;
+let __relAssetsKey = "";
+
 async function listReleaseAssets(env, settings, user) {
+  const cacheKey = userDir(user) + "|" + (settings.owner || "");
+  const now = Date.now();
+  if (__relAssetsCache && __relAssetsKey === cacheKey && now - __relAssetsAt < 10000) {
+    return __relAssetsCache;
+  }
+
   const cached = await env.DB.prepare(`SELECT value FROM settings WHERE key = 'release_id'`)
     .bind()
     .first();
@@ -374,10 +401,14 @@ async function listReleaseAssets(env, settings, user) {
     });
   }
 
+  __relAssetsCache = items;
+  __relAssetsAt = now;
+  __relAssetsKey = cacheKey;
   return items;
 }
 
 async function uploadToRelease(file, user, name, env, settings) {
+  __relAssetsCache = null;
   const releaseId = await getReleaseId(env, settings);
   const assetName = `${userDir(user)}__${name}`;
 
@@ -3267,10 +3298,19 @@ async function getShare(token, rest, request, env) {
     return json({ error: "expired", message: "这个链接过期了" }, 410);
   }
 
+  // 访问计数节流：同一 IP + 同一分享 5 分钟内只算一次
   try {
-    await env.DB.prepare(`UPDATE shares SET views = COALESCE(views, 0) + 1 WHERE token = ?1`)
-      .bind(token)
-      .run();
+    const ip = await ipHash(request);
+    const key = token + "|" + ip;
+    const now = Date.now();
+    const last = __viewThrottle.get(key) || 0;
+    if (now - last > 5 * 60 * 1000) {
+      __viewThrottle.set(key, now);
+      if (__viewThrottle.size > 5000) __viewThrottle.clear();
+      await env.DB.prepare(`UPDATE shares SET views = COALESCE(views, 0) + 1 WHERE token = ?1`)
+        .bind(token)
+        .run();
+    }
   } catch {
     /* 计数失败不影响下载 */
   }
@@ -4284,12 +4324,20 @@ export default {
     const res = await env.ASSETS.fetch(request);
     const type = res.headers.get("Content-Type") || "";
 
-    // HTML / JS / CSS 不做强缓存，改完刷新就生效
+    // HTML / JS / CSS：每次都回源校验（no-cache），保证改完立刻生效
     if (type.includes("text/html") || /\.(js|css)$/.test(pathname)) {
       const headers = new Headers(res.headers);
       headers.set("Cache-Control", "no-cache, must-revalidate");
       return new Response(res.body, { status: res.status, headers });
     }
+
+    // 图片 / 字体 / wasm：长缓存（内容变了才换文件名，这里是固定资源）
+    if (/\.(png|jpe?g|gif|webp|svg|ico|woff2?|ttf|wasm)$/i.test(pathname)) {
+      const headers = new Headers(res.headers);
+      headers.set("Cache-Control", "public, max-age=604800, immutable");
+      return new Response(res.body, { status: res.status, headers });
+    }
+
     return res;
   },
 };

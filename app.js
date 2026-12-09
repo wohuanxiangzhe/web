@@ -3656,15 +3656,19 @@ async function uploadFiles(files) {
         return;
       }
 
+      // 已降级：走普通轮询，不再发长轮询
+      if (useSimplePoll) {
+        await pollSimple();
+        setTimeout(pollLoop, 3000);
+        return;
+      }
+
       try {
         await pollOnce();
-        setTimeout(pollLoop, useSimplePoll ? 3000 : 0);
+        setTimeout(pollLoop, 200);
       } catch (err) {
-        // 长轮询失败就降级成普通轮询，保证能用
-        if (!useSimplePoll) {
-          useSimplePoll = true;
-          setStatus("已切换普通模式");
-        }
+        useSimplePoll = true;
+        setStatus("已切换普通模式");
         await pollSimple();
         setTimeout(pollLoop, 3000);
       }

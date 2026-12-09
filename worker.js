@@ -16,6 +16,32 @@ const RELEASE_THRESHOLD = 15 * 1024 * 1024;
 const MAX_RELEASE_UPLOAD = 90 * 1024 * 1024;
 const RELEASE_TAG = "huanxiang-files";
 
+const SECURITY_HEADERS = {
+  "X-Frame-Options": "DENY",
+  "X-Content-Type-Options": "nosniff",
+  "Referrer-Policy": "strict-origin-when-cross-origin",
+  "Strict-Transport-Security": "max-age=31536000; includeSubDomains",
+  "Permissions-Policy": "camera=(), microphone=(), geolocation=(), payment=()",
+  "Content-Security-Policy":
+    "default-src 'self'; " +
+    "script-src 'self' 'unsafe-inline' 'unsafe-eval' https://challenges.cloudflare.com https://static.cloudflareinsights.com; " +
+    "style-src 'self' 'unsafe-inline'; " +
+    "img-src 'self' data: blob: https:; " +
+    "media-src 'self' blob: https:; " +
+    "connect-src 'self' https://challenges.cloudflare.com; " +
+    "frame-src https://challenges.cloudflare.com; " +
+    "font-src 'self' data:; " +
+    "object-src 'none'; " +
+    "base-uri 'self'; " +
+    "form-action 'self'",
+};
+
+function withSecurityHeaders(res) {
+  const headers = new Headers(res.headers);
+  for (const [k, v] of Object.entries(SECURITY_HEADERS)) headers.set(k, v);
+  return new Response(res.body, { status: res.status, statusText: res.statusText, headers });
+}
+
 const json = (data, status = 200, headers = {}) =>
   new Response(JSON.stringify(data), {
     status,
@@ -1826,6 +1852,7 @@ function sharePageHtml(row, dir, items) {
   return `<!doctype html>
 <html lang="zh-CN"><head><meta charset="utf-8">
 <meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover">
+<meta name="robots" content="noindex,nofollow">
 <title>${title} · 幻想分享</title>
 <style>
 *{box-sizing:border-box}
@@ -1929,6 +1956,9 @@ async function uploadAvatar(request, env) {
 }
 
 async function getAvatar(request, env) {
+  const me = await currentUser(request, env);
+  if (!me) return json({ error: "unauthorized", message: "请先登录" }, 401);
+
   const url = new URL(request.url);
   const id = Number(url.searchParams.get("id"));
   if (!id) return json({ error: "bad_id" }, 400);
@@ -2893,6 +2923,7 @@ function shareCodePage(row, error) {
   return `<!doctype html>
 <html lang="zh-CN"><head><meta charset="utf-8">
 <meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover">
+<meta name="robots" content="noindex,nofollow">
 <title>${title} · 幻想分享</title>
 <style>
 *{box-sizing:border-box}
@@ -2938,6 +2969,7 @@ function multiSharePage(row, items, code) {
   return `<!doctype html>
 <html lang="zh-CN"><head><meta charset="utf-8">
 <meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover">
+<meta name="robots" content="noindex,nofollow">
 <title>${title} · 幻想分享</title>
 <style>
 *{box-sizing:border-box}
@@ -3747,6 +3779,7 @@ function multipartSharePage(row, parts) {
   return `<!doctype html>
 <html lang="zh-CN"><head><meta charset="utf-8">
 <meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover">
+<meta name="robots" content="noindex,nofollow">
 <title>${name} · 幻想分享</title>
 <style>
 *{box-sizing:border-box}
@@ -4379,8 +4412,19 @@ export default {
     }
 
     const { pathname } = parsed;
+
+    // robots.txt：不让爬虫进接口和分享
+    if (pathname === "/robots.txt") {
+      return withSecurityHeaders(
+        new Response(
+          "User-agent: *\nDisallow: /api/\nDisallow: /s/\nDisallow: /admin.html\nAllow: /\n",
+          { headers: { "Content-Type": "text/plain; charset=utf-8" } }
+        )
+      );
+    }
+
     if (pathname === "/api" || pathname.startsWith("/api/") || pathname.startsWith("/s/")) {
-      return handleApi(request, env);
+      return withSecurityHeaders(await handleApi(request, env));
     }
 
     const res = await env.ASSETS.fetch(request);
@@ -4390,16 +4434,16 @@ export default {
     if (type.includes("text/html") || /\.(js|css)$/.test(pathname)) {
       const headers = new Headers(res.headers);
       headers.set("Cache-Control", "no-cache, must-revalidate");
-      return new Response(res.body, { status: res.status, headers });
+      return withSecurityHeaders(new Response(res.body, { status: res.status, headers }));
     }
 
     // 图片 / 字体 / wasm：长缓存（内容变了才换文件名，这里是固定资源）
     if (/\.(png|jpe?g|gif|webp|svg|ico|woff2?|ttf|wasm)$/i.test(pathname)) {
       const headers = new Headers(res.headers);
       headers.set("Cache-Control", "public, max-age=604800, immutable");
-      return new Response(res.body, { status: res.status, headers });
+      return withSecurityHeaders(new Response(res.body, { status: res.status, headers }));
     }
 
-    return res;
+    return withSecurityHeaders(res);
   },
 };

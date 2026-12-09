@@ -3048,6 +3048,9 @@ async function uploadFiles(files) {
       });
     }
 
+    const reloadReports = $("#btnReloadReports");
+    if (reloadReports) reloadReports.addEventListener("click", () => loadReports());
+
     const reloadAct = $("#btnReloadActivity");
     if (reloadAct) reloadAct.addEventListener("click", () => loadActivity());
     $("#btnQuotaDefault").addEventListener("click", async () => {
@@ -3112,7 +3115,7 @@ async function uploadFiles(files) {
       setUserChip(user.username);
       $("#loadingState").hidden = true;
       $("#adminBody").hidden = false;
-      await Promise.all([loadStats(), loadUsers(), loadQuota(), loadActivity()]);
+      await Promise.all([loadStats(), loadUsers(), loadQuota(), loadActivity(), loadReports()]);
     } catch {
       denyAdmin();
     }
@@ -3258,6 +3261,84 @@ async function uploadFiles(files) {
             '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8"><path d="M12 3v12"/><path d="m7 11 5 5 5-5"/><path d="M5 21h14"/></svg>';
           row.append(dl);
         }
+        list.append(row);
+      });
+    } catch (err) {
+      list.textContent = err.message || "读取失败";
+    }
+  }
+
+  async function loadReports() {
+    const list = $("#reportList");
+    if (!list) return;
+    list.textContent = "加载中…";
+
+    try {
+      const data = await api("admin/reports");
+      const items = data.items || [];
+      $("#reportSub").textContent = items.length ? "待处理 " + items.length + " 条" : "没有待处理的举报";
+      list.textContent = "";
+
+      if (!items.length) {
+        const empty = document.createElement("div");
+        empty.className = "state";
+        empty.style.padding = "26px 10px";
+        empty.textContent = "没有举报";
+        list.append(empty);
+        return;
+      }
+
+      items.forEach((it) => {
+        const row = document.createElement("div");
+        row.className = "user-row";
+
+        const meta = document.createElement("div");
+        meta.className = "meta";
+        const nm = document.createElement("div");
+        nm.className = "u-name";
+        nm.textContent = it.name;
+        const sub = document.createElement("div");
+        sub.className = "u-sub";
+        sub.textContent =
+          it.reporter + " 举报 · " + (it.reason || "无原因") + " · " +
+          new Date(it.created_at).toLocaleString("zh-CN");
+        meta.append(nm, sub);
+
+        const acts = document.createElement("div");
+        acts.className = "actions";
+
+        const del = document.createElement("button");
+        del.className = "btn btn-ghost btn-sm";
+        del.type = "button";
+        del.textContent = "删文件";
+        del.addEventListener("click", async () => {
+          if (!window.confirm("删除被举报的文件「" + it.name + "」？")) return;
+          try {
+            await api("public/delete", { method: "POST", body: { name: it.name } });
+            await api("admin/report-done", { method: "POST", body: { id: it.id } });
+            toast("已删除并处理");
+            loadReports();
+          } catch (err) {
+            toast(err.message || "失败");
+          }
+        });
+
+        const ok = document.createElement("button");
+        ok.className = "btn btn-ghost btn-sm";
+        ok.type = "button";
+        ok.textContent = "忽略";
+        ok.addEventListener("click", async () => {
+          try {
+            await api("admin/report-done", { method: "POST", body: { id: it.id } });
+            toast("已忽略");
+            loadReports();
+          } catch (err) {
+            toast(err.message || "失败");
+          }
+        });
+
+        acts.append(del, ok);
+        row.append(meta, acts);
         list.append(row);
       });
     } catch (err) {

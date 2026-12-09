@@ -2024,9 +2024,23 @@ async function readChatFile(env, settings) {
   });
   if (res.status === 404) return { items: [], sha: null };
   if (!res.ok) throw new Error("read_failed_" + res.status);
+
   const meta = await res.json();
+  let text = "";
+
+  // Contents API 对 >1MB 的文件不返回 content，改从 raw 取
+  if (typeof meta.content === "string" && meta.content.length) {
+    text = base64ToUtf8(meta.content);
+  } else {
+    const raw = await fetch(
+      githubRawUrl(settings.owner, settings.name, settings.branch, CHAT_PATH) + "?t=" + Date.now(),
+      { headers: githubHeaders(settings.token) }
+    );
+    if (raw.ok) text = await raw.text();
+  }
+
   try {
-    const data = JSON.parse(base64ToUtf8(meta.content));
+    const data = JSON.parse(text || "{}");
     return { items: Array.isArray(data.items) ? data.items : [], sha: meta.sha };
   } catch {
     return { items: [], sha: meta.sha };
@@ -2164,7 +2178,7 @@ async function chatWait(request, env) {
   }
 
   // 有索引且没有新消息 → 挂起等待
-  const deadline = Date.now() + 18000;
+  const deadline = Date.now() + 15000;
   while (Date.now() < deadline) {
     await new Promise((r) => setTimeout(r, 1500));
 

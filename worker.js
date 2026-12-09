@@ -3680,6 +3680,7 @@ async function proxyRaw(request, env) {
 
   const res = await fetch(githubRawUrl(r.owner, r.name, r.branch, path), {
     headers: upstream,
+    cf: range ? undefined : { cacheEverything: true, cacheTtl: 3600 },
   });
   if (!res.ok && res.status !== 206) {
     return json({ error: "fetch_failed", status: res.status }, 502);
@@ -4045,7 +4046,7 @@ async function getAsset(request, env) {
     `https://api.github.com/repos/${encodeURIComponent(r.owner)}/${encodeURIComponent(
       r.name
     )}/releases/assets/${id}`,
-    { headers: upstream }
+    { headers: upstream, cf: range ? undefined : { cacheEverything: true, cacheTtl: 3600 } }
   );
   if (!res.ok && res.status !== 206) {
     return json({ error: "fetch_failed", status: res.status }, 502);

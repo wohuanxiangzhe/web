@@ -1923,25 +1923,113 @@ async function uploadFiles(files) {
       }
     });
 
-    $("#pubFromMine").addEventListener("click", async () => {
-      try {
-        const data = await api("files?path=");
-        const files = (data.items || []).filter((it) => it.type === "file");
-        if (!files.length) return toast("你的网盘根目录没有文件");
+    // 从我的网盘选：可视化浏览
+    let minePicked = null;
+    let minePath = "";
 
-        const name = await askInput("输入要复制的文件名（根目录）：", files[0].name);
-        if (name === null) return;
-        const target = files.find((f) => f.name === name);
-        if (!target) return toast("没找到这个文件");
-
-        toast("复制中…");
-        await api("public/copy", { method: "POST", body: { path: target.path, name: target.name } });
-        toast("已复制到共享网盘");
-        load();
-      } catch (err) {
-        toast(err.message || "复制失败");
+    function setMinePicked(it) {
+      minePicked = it;
+      const btn = $("#mineSend");
+      if (!btn) return;
+      if (it) {
+        btn.disabled = false;
+        btn.textContent = "复制「" + it.name + "」到共享";
+      } else {
+        btn.disabled = true;
+        btn.textContent = "复制到共享网盘";
       }
-    });
+    }
+
+    async function browseMine(path) {
+      const cur = path || "";
+      minePath = cur;
+      const modal = $("#mineModal");
+      const box = $("#mineList");
+      modal.hidden = false;
+      box.textContent = "加载中…";
+      setMinePicked(null);
+
+      try {
+        const data = await api("files?path=" + encodeURIComponent(cur));
+        const items = data.items || [];
+        box.textContent = "";
+
+        if (cur) {
+          const back = document.createElement("div");
+          back.className = "move-item";
+          back.textContent = "← 返回上级";
+          back.addEventListener("click", () => {
+            const parts = cur.split("/");
+            parts.pop();
+            browseMine(parts.join("/"));
+          });
+          box.append(back);
+        }
+
+        if (!items.length) {
+          const empty = document.createElement("div");
+          empty.className = "state";
+          empty.style.padding = "26px 10px";
+          empty.textContent = cur ? "这个文件夹是空的" : "网盘根目录是空的";
+          box.append(empty);
+          return;
+        }
+
+        $("#mineSub").textContent = cur || "根目录";
+
+        items.forEach((it) => {
+          const row = document.createElement("div");
+          row.className = "move-item";
+
+          const nm = document.createElement("span");
+          nm.style.flex = "1";
+          nm.textContent = (it.type === "dir" ? "📁 " : "📄 ") + it.name;
+
+          const sz = document.createElement("span");
+          sz.style.cssText = "font-size:.72rem;color:var(--ink-3)";
+          sz.textContent = it.type === "dir" ? "文件夹" : humanSize(it.size);
+
+          row.append(nm, sz);
+
+          if (it.type === "dir") {
+            row.addEventListener("click", () => browseMine(it.path));
+          } else {
+            row.addEventListener("click", () => {
+              box.querySelectorAll(".move-item.on").forEach((el) => el.classList.remove("on"));
+              row.classList.add("on");
+              setMinePicked(it);
+            });
+          }
+          box.append(row);
+        });
+      } catch (err) {
+        box.textContent = err.message || "读取失败";
+      }
+    }
+
+    if ($("#mineModal")) {
+      $("#mineClose").addEventListener("click", () => { $("#mineModal").hidden = true; });
+      $("#mineCancel").addEventListener("click", () => { $("#mineModal").hidden = true; });
+      $("#mineModal").addEventListener("click", (e) => {
+        if (e.target === $("#mineModal")) $("#mineModal").hidden = true;
+      });
+
+      $("#mineSend").addEventListener("click", async () => {
+        if (!minePicked) return;
+        const file = minePicked;
+        $("#mineModal").hidden = true;
+        toast("复制中…");
+        try {
+          await api("public/copy", { method: "POST", body: { path: file.path, name: file.name } });
+          toast("已复制到共享网盘");
+          load();
+        } catch (err) {
+          toast(err.message || "复制失败");
+        }
+      });
+    }
+
+    $("#pubFromMine").addEventListener("click", () => browseMine(""));
 
     (async () => {
       try {

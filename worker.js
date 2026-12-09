@@ -422,6 +422,7 @@ async function listReleaseAssets(env, settings, user) {
       size: total,
       kind: "release-multipart",
       parts: parts.length,
+      broken: parts.length === 0,
       asset_id: null,
       created_at: m.created_at,
     });
@@ -945,6 +946,7 @@ async function listFiles(request, env) {
         { headers: githubHeaders(settings.token) }
       ).then((r) => r.json());
       const data = JSON.parse(atob(String(meta.content || "").replace(/\n/g, "")));
+      const parts = Number(data.parts) || 0;
       virtuals.push({
         name: data.name,
         path: m.path.replace(/\.hxm\.json$/, ""),
@@ -952,7 +954,8 @@ async function listFiles(request, env) {
         type: "file",
         size: data.size || 0,
         kind: "multipart",
-        parts: data.parts || 0,
+        parts,
+        broken: parts === 0,
         mime: data.mime || "application/octet-stream",
       });
     } catch {
@@ -1687,13 +1690,42 @@ async function deleteFile(request, env) {
   const name = safeName(rel.split("/").pop() || "");
   if (!rel || !name) return json({ error: "bad_name" }, 400);
 
-  if (body?.kind === "multipart") {
-    const parts = Number(body?.parts) || 0;
-    const base = `${userDir(user)}/${name}`;
-    for (let i = 1; i <= parts; i++) {
-      await deletePath(env, { ...settings, ...r }, `${base}.hxp${String(i).padStart(3, "0")}`, `delete part ${i} ${name}`);
+  if (body?.kind === "multipart" || body?.kind === "release-multipart") {
+    const base = `${userDir(user)}/${rel}`;
+
+    if (body?.kind === "release-multipart") {
+      // 分片在 Releases 里，按名字清
+      const cached = await env.DB.prepare(`SELECT value FROM settings WHERE key = 'release_id'`).bind().first();
+      if (cached && cached.value) {
+        const listRes = await fetch(
+          `https://api.github.com/repos/${encodeURIComponent(settings.owner)}/${encodeURIComponent(
+            settings.name
+          )}/releases/${cached.value}/assets?per_page=100`,
+          { headers: githubHeaders(settings.token) }
+        );
+        if (listRes.ok) {
+          const assets = await listRes.json();
+          const prefix = `${userDir(user)}__${rel}`;
+          for (const a of Array.isArray(assets) ? assets : []) {
+            if (a.name.startsWith(prefix + ".hxp") || a.name === prefix + ".hxm.json") {
+              await fetch(
+                `https://api.github.com/repos/${encodeURIComponent(settings.owner)}/${encodeURIComponent(
+                  settings.name
+                )}/releases/assets/${a.id}`,
+                { method: "DELETE", headers: githubHeaders(settings.token) }
+              );
+            }
+          }
+        }
+      }
+      return json({ ok: true, cleaned: true });
     }
-    await deletePath(env, { ...settings, ...r }, `${base}.hxm.json`, `delete manifest ${name}`);
+
+    const parts = Number(body?.parts) || 0;
+    for (let i = 1; i <= parts; i++) {
+      await deletePath(env, { ...settings, ...r }, `${base}.hxp${String(i).padStart(3, "0")}`, `delete part ${i} ${rel}`);
+    }
+    await deletePath(env, { ...settings, ...r }, `${base}.hxm.json`, `delete manifest ${rel}`);
     return json({ ok: true });
   }
 
@@ -1718,6 +1750,16 @@ async function deleteFile(request, env) {
   });
   if (!head.ok) return json({ error: "not_found", message: "文件不存在" }, 404);
   const meta = await head.json();
+
+  // 目录：递归删掉里面所有文件
+  if (Array.isArray(meta)) {
+    const files = await walkFiles(env, { ...settings, ...r }, path);
+    let deleted = 0;
+    for (const f of files) {
+      if (await deletePath(env, { ...settings, ...r }, f, `delete dir file`)) deleted++;
+    }
+    return json({ ok: true, directory: true, deleted });
+  }
 
   const to = trashKey(user, name, body?.orig || name);
   const ok = await moveFile(env, settings, path, to);

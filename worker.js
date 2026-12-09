@@ -3510,7 +3510,11 @@ async function getShare(token, rest, request, env) {
       );
       if (!one.ok) return json({ error: "fetch_failed" }, 502);
       return new Response(one.body, {
-        headers: { "Content-Type": "application/octet-stream", "Cache-Control": "private, no-store" },
+        headers: {
+          "Content-Type": "application/octet-stream",
+          "Cache-Control": "public, max-age=86400, immutable",
+          "CDN-Cache-Control": "max-age=86400",
+        },
       });
     }
 
@@ -3865,16 +3869,33 @@ document.getElementById("go").onclick = async function(){
   btn.disabled = true;
   var bar = document.getElementById("bar");
   var pct = document.getElementById("pct");
-  var chunks = [];
+  var chunks = new Array(parts);
+  var done = 0;
+  var codeParam = encodeURIComponent(new URLSearchParams(qs).get("code") || "");
   try {
-    for (var i = 1; i <= parts; i++) {
-      var res = await fetch("?part=" + i + "&code=" + encodeURIComponent(new URLSearchParams(qs).get("code") || ""));
-      if (!res.ok) throw new Error("第 " + i + " 片失败");
-      chunks.push(await res.blob());
-      var p = Math.round(i / parts * 100);
-      bar.style.width = p + "%";
-      pct.textContent = "下载中 " + p + "%（" + i + "/" + parts + "）";
+    var next = 1;
+    async function worker() {
+      while (true) {
+        var i = next++;
+        if (i > parts) return;
+        for (var attempt = 0; attempt < 3; attempt++) {
+          try {
+            var res = await fetch("?part=" + i + "&code=" + codeParam);
+            if (!res.ok) throw new Error("第 " + i + " 片失败");
+            chunks[i - 1] = await res.blob();
+            done++;
+            var p = Math.round(done / parts * 100);
+            bar.style.width = p + "%";
+            pct.textContent = "下载中 " + p + "%（" + done + "/" + parts + "）";
+            break;
+          } catch (e) {
+            if (attempt === 2) throw e;
+            await new Promise(function(r){ setTimeout(r, 600 * (attempt + 1)); });
+          }
+        }
+      }
     }
+    await Promise.all([worker(), worker(), worker(), worker()]);
     var blob = new Blob(chunks, { type: "application/octet-stream" });
     var url = URL.createObjectURL(blob);
     var a = document.createElement("a");

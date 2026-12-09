@@ -2342,11 +2342,20 @@ async function uploadFiles(files) {
   }
 
   async function removeFile(item) {
-    if (item.kind === "release-multipart") {
-      if (!window.confirm("删除「" + item.name + "」？会从 Releases 里清掉所有分片。")) return;
+    if (item.kind === "release-multipart" || item.kind === "multipart") {
+      if (!window.confirm("删除「" + item.name + "」？会清掉所有分片。")) return;
       try {
-        const r = await api("release-multipart/delete", { method: "POST", body: { name: item.name } });
-        toast("已删除 " + (r.deleted || 0) + " 个分片");
+        await api("delete", {
+          method: "POST",
+          body: {
+            name: item.name,
+            path: item.path,
+            kind: item.kind,
+            parts: item.parts,
+            repo: item.repo || "main",
+          },
+        });
+        toast("已删除");
         loadFiles(pan.path);
       } catch (err) {
         toast(err.message || "删除失败");
@@ -2370,6 +2379,7 @@ async function uploadFiles(files) {
           name: item.name,
           path: item.path,
           kind: item.kind || "repo",
+          type: item.type,
           asset_id: item.asset_id,
           parts: item.parts,
           repo: item.repo || "main",
@@ -2847,7 +2857,14 @@ async function uploadFiles(files) {
     dl.title = "下载";
     dl.innerHTML =
       '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8"><path d="M12 3v12"/><path d="m7 11 5 5 5-5"/><path d="M5 21h14"/></svg>';
-    if (item.kind === "multipart" || item.kind === "release-multipart") {
+    if (item.broken) {
+      dl.href = "javascript:void(0)";
+      dl.title = "分片不完整";
+      dl.addEventListener("click", (e) => {
+        e.preventDefault();
+        toast("这个文件的分片不完整，建议删除后重传");
+      });
+    } else if (item.kind === "multipart" || item.kind === "release-multipart") {
       dl.href = "javascript:void(0)";
       dl.addEventListener("click", (e) => {
         e.preventDefault();

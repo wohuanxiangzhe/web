@@ -1084,7 +1084,185 @@
     }
   }
 
-async function uploadFiles(files) {
+  const uploadQueue = [];
+  let activeUploads = 0;
+  const MAX_CONCURRENT = 2;
+
+  function formatSpeed(bps) {
+    if (!bps || !isFinite(bps)) return "";
+    if (bps >= 1048576) return (bps / 1048576).toFixed(1) + " MB/s";
+    if (bps >= 1024) return Math.round(bps / 1024) + " KB/s";
+    return Math.round(bps) + " B/s";
+  }
+
+  function formatEta(sec) {
+    if (!sec || !isFinite(sec) || sec <= 0) return "";
+    if (sec < 60) return Math.round(sec) + " 秒";
+    const m = Math.floor(sec / 60);
+    const s2 = Math.round(sec % 60);
+    return m + " 分 " + s2 + " 秒";
+  }
+
+  function renderQueue() {
+    const box = $("#uploadQueue");
+    if (!box) return;
+
+    const jobs = uploadQueue.filter((j) => j.status !== "done" && j.status !== "canceled");
+    box.hidden = jobs.length === 0;
+    box.textContent = "";
+
+    jobs.forEach((job) => {
+      const row = document.createElement("div");
+      row.className = "uq-item";
+
+      const nm = document.createElement("span");
+      nm.className = "uq-name";
+      nm.textContent = job.file.name;
+
+      const pct = document.createElement("span");
+      pct.className = "uq-pct";
+      if (job.status === "waiting") {
+        pct.textContent = "排队中";
+      } else if (job.status === "failed") {
+        pct.textContent = "失败：" + (job.error || "点重试");
+        pct.classList.add("err");
+      } else {
+        const bits = [Math.round(job.progress * 100) + "%"];
+        if (job.speed) bits.push(formatSpeed(job.speed));
+        if (job.eta) bits.push("剩余 " + formatEta(job.eta));
+        pct.textContent = bits.join(" · ");
+      }
+
+      const cancel = document.createElement("button");
+      cancel.type = "button";
+      if (job.status === "failed") {
+        cancel.className = "uq-retry";
+        cancel.textContent = "重试";
+        cancel.addEventListener("click", () => {
+          job.status = "waiting";
+          job.progress = 0;
+          job.speed = 0;
+          job.eta = 0;
+          job.error = "";
+          job.abort = null;
+          job.startedAt = 0;
+          renderQueue();
+          pumpQueue();
+        });
+      } else {
+        cancel.className = "uq-cancel";
+        cancel.textContent = "×";
+        cancel.title = "取消";
+        cancel.addEventListener("click", () => {
+          job.status = "canceled";
+          if (job.abort) job.abort();
+          renderQueue();
+        });
+      }
+
+      const bar = document.createElement("div");
+      bar.className = "uq-bar";
+      const fill = document.createElement("span");
+      fill.style.width = Math.round(job.progress * 100) + "%";
+      bar.append(fill);
+
+      row.append(nm, pct, cancel, bar);
+      box.append(row);
+    });
+  }
+
+  function pumpQueue() {
+    while (activeUploads < MAX_CONCURRENT) {
+      const job = uploadQueue.find((j) => j.status === "waiting");
+      if (!job) break;
+      startUploadJob(job);
+    }
+  }
+
+  async function startUploadJob(job) {
+    job.status = "active";
+    activeUploads++;
+    renderQueue();
+
+    try {
+      let file = job.file;
+      if (file.type.startsWith("image/")) {
+        file = await compressImage(file, 8 * 1024 * 1024);
+      }
+
+      if (file.size > MAX_MULTIPART) {
+        throw new Error("超过 " + Math.round(MAX_MULTIPART / 1048576) + "MB 上限");
+      }
+
+      const onProgress = (ratio) => {
+        const now = Date.now();
+        if (!job.startedAt) {
+          job.startedAt = now;
+          job.lastTime = now;
+          job.lastBytes = 0;
+        }
+        const dt = (now - job.lastTime) / 1000;
+        const bytes = file.size * ratio;
+
+        if (dt >= 0.6) {
+          const delta = bytes - job.lastBytes;
+          if (delta > 0) {
+            job.speed = delta / dt;
+            job.eta = job.speed > 0 ? (file.size - bytes) / job.speed : 0;
+          }
+          job.lastTime = now;
+          job.lastBytes = bytes;
+        }
+
+        job.progress = ratio;
+        renderQueue();
+      };
+
+      let res;
+      if (file.size > MAX_UPLOAD) {
+        res = await uploadChunked(file, job.dir, onProgress, job);
+      } else {
+        res = await uploadOne(file, job.dir, onProgress, job);
+      }
+
+      job.status = "done";
+      job.progress = 1;
+      toast(res.renamed ? `同名文件已存在，存为「${res.name}」` : res.name + " 上传完成");
+    } catch (err) {
+      if (job.status === "canceled") {
+        job.status = "done";
+        toast(job.file.name + " 已取消");
+      } else {
+        job.status = "failed";
+        const msg = String(err && err.message ? err.message : "");
+
+        if (/network|中断|failed to fetch|NetworkError|timeout|abort/i.test(msg)) {
+          job.error = "网络中断，点重试";
+        } else if (/413|too_large|超过/i.test(msg)) {
+          job.error = "文件太大，超过上限";
+        } else if (/401|unauthorized|登录/i.test(msg)) {
+          job.error = "登录过期，刷新页面重登";
+        } else if (/403|forbidden/i.test(msg)) {
+          job.error = "没有上传权限";
+        } else if (/422|release_upload_failed/i.test(msg)) {
+          job.error = "服务器拒绝，点重试";
+        } else if (/sha|size_mismatch|不完整/i.test(msg)) {
+          job.error = "上传不完整，点重试";
+        } else {
+          job.error = msg || "上传失败，点重试";
+        }
+
+        toast(job.file.name + " 上传失败：" + job.error);
+      }
+    } finally {
+      activeUploads--;
+      renderQueue();
+      loadFiles(pan.path);
+      pumpQueue();
+    }
+  }
+
+  async function uploadFiles(files) {
     for (const file of files) {
       uploadQueue.push({ file, dir: pan.path, status: "waiting", progress: 0, abort: null });
     }
@@ -2537,7 +2715,7 @@ async function uploadFiles(files) {
     pan.error = null;
     renderFiles();
     try {
-      const data = await api("files?path=" + encodeURIComponent(pan.path));
+      const data = await api("files?path=" + encodeURIComponent(pan.path) + "&t=" + Date.now());
       pan.items = data.items || [];
     } catch (err) {
       pan.items = [];

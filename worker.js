@@ -372,7 +372,7 @@ let __relAssetsKey = "";
 async function listReleaseAssets(env, settings, user) {
   const cacheKey = userDir(user) + "|" + (settings.owner || "");
   const now = Date.now();
-  if (__relAssetsCache && __relAssetsKey === cacheKey && now - __relAssetsAt < 10000) {
+  if (__relAssetsCache && __relAssetsKey === cacheKey && now - __relAssetsAt < 3000) {
     return __relAssetsCache;
   }
 
@@ -1677,6 +1677,7 @@ async function purgeTrash(request, env) {
 }
 
 async function deleteFile(request, env) {
+  __relAssetsCache = null;
   const user = await currentUser(request, env);
   if (!user) return json({ error: "unauthorized" }, 401);
 
@@ -1718,6 +1719,7 @@ async function deleteFile(request, env) {
           }
         }
       }
+      __relAssetsCache = null;
       return json({ ok: true, cleaned: true });
     }
 
@@ -1764,6 +1766,9 @@ async function deleteFile(request, env) {
   const to = trashKey(user, name, body?.orig || name);
   const ok = await moveFile(env, settings, path, to);
   if (!ok) return json({ error: "delete_failed", message: "删除失败" }, 502);
+
+  __relAssetsCache = null;
+  __settingsCache = null;
   return json({ ok: true, trashed: true });
 }
 

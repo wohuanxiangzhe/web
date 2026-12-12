@@ -3027,6 +3027,56 @@ async function publicDownload(request, env) {
   });
 }
 
+async function deleteVirtualFolder(request, env) {
+  const user = await currentUser(request, env);
+  if (!user) return json({ error: "unauthorized", message: "请先登录" }, 401);
+
+  const settings = await getSettings(env);
+  if (!settings.owner || !settings.token) return json({ error: "no_write" }, 400);
+
+  const body = await request.json().catch(() => null);
+  const folder = safeRelPath(body?.folder || "");
+  if (!folder) return json({ error: "bad_folder" }, 400);
+
+  await ensureFileMeta(env);
+
+  // 找出这个文件夹（含子目录）里的所有文件
+  let rows = [];
+  try {
+    const { results } = await env.DB.prepare(
+      `SELECT asset_name, folder FROM file_meta WHERE user_id = ?1`
+    )
+      .bind(user.id)
+      .all();
+    rows = (results || []).filter(
+      (r) => r.folder === folder || String(r.folder || "").startsWith(folder + "/")
+    );
+  } catch {
+    rows = [];
+  }
+
+  // 按 asset 名字去 Releases 里删
+  const releaseId = await getReleaseId(env, settings);
+  const assets = await releaseAssetList(env, settings, releaseId);
+  const wanted = new Set(rows.map((r) => r.asset_name));
+
+  let deleted = 0;
+  for (const a of assets) {
+    const base = a.name.replace(/\.hxp\d+$/, "").replace(/\.hxm\.json$/, "");
+    if (wanted.has(a.name) || wanted.has(base)) {
+      await deleteReleaseAsset(env, settings, a.id);
+      deleted++;
+    }
+  }
+
+  for (const r of rows) {
+    await dropFileMeta(env, r.asset_name);
+  }
+
+  __relAssetsCache = null;
+  return json({ ok: true, deleted, files: rows.length });
+}
+
 async function publicReport(request, env) {
   const user = await currentUser(request, env);
   if (!user) return json({ error: "unauthorized", message: "请先登录" }, 401);
@@ -4757,6 +4807,7 @@ const ROUTES = {
   "POST site": saveSite,
   "GET files": listFiles,
   "POST mkdir": makeDir,
+  "POST folder-delete": deleteVirtualFolder,
   "POST upload": uploadFile,
   "POST part": uploadPart,
   "POST rmdir": deleteDir,

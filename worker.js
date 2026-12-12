@@ -81,12 +81,14 @@ async function hashPassword(password, saltHex) {
 }
 
 function safeName(name) {
+  // 只去掉路径分隔符和非法字符，保留 .txt / .env 这类以点开头的正常名字
   const cleaned = String(name || "file")
     .replace(/[\\/:*?"<>|\u0000-\u001f]/g, "_")
-    .replace(/^\.+/, "")
     .trim()
     .slice(0, 120);
-  return cleaned || "file";
+
+  if (!cleaned || /^\.+$/.test(cleaned)) return "file";
+  return cleaned;
 }
 
 const userDir = (user) => `u_${user.id}`;

@@ -2731,8 +2731,11 @@
       return "/api/release-multipart?name=" + encodeURIComponent(item.name);
     }
     const repo = pan.repo;
-    if (item.kind === "release" && item.asset_id) {
-      return "/api/asset?id=" + encodeURIComponent(item.asset_id) + "&dl=1&name=" + encodeURIComponent(item.name);
+    if (item.kind === "release") {
+      return (
+        "/api/asset?id=" + encodeURIComponent(item.asset_id || "") +
+        "&dl=1&name=" + encodeURIComponent(item.name)
+      );
     }
     const full = item.fullPath || item.path;
     const big = (item.size || 0) > 5 * 1024 * 1024;

@@ -568,58 +568,97 @@ async function listReleaseAssets(env, settings, user) {
   return items;
 }
 
+async function releaseAssetList(env, settings, releaseId, maxPages = 5) {
+  const out = [];
+  for (let page = 1; page <= maxPages; page++) {
+    try {
+      const res = await fetch(
+        `https://api.github.com/repos/${encodeURIComponent(settings.owner)}/${encodeURIComponent(
+          settings.name
+        )}/releases/${releaseId}/assets?per_page=100&page=${page}`,
+        { headers: githubHeaders(settings.token) }
+      );
+      if (!res.ok) break;
+      const chunk = await res.json();
+      if (!Array.isArray(chunk) || !chunk.length) break;
+      out.push(...chunk);
+      if (chunk.length < 100) break;
+    } catch {
+      break;
+    }
+  }
+  return out;
+}
+
+async function deleteReleaseAsset(env, settings, assetId) {
+  try {
+    await fetch(
+      `https://api.github.com/repos/${encodeURIComponent(settings.owner)}/${encodeURIComponent(
+        settings.name
+      )}/releases/assets/${assetId}`,
+      { method: "DELETE", headers: githubHeaders(settings.token) }
+    );
+  } catch {
+    /* 忽略 */
+  }
+}
+
 async function uploadToRelease(file, user, name, env, settings) {
   __relAssetsCache = null;
   const releaseId = await getReleaseId(env, settings);
-  const assetName = `${userDir(user)}__${name}`;
 
-  // 同名 asset 先删掉，否则 GitHub 返回 422
-  try {
-    const existing = await fetch(
-      `https://api.github.com/repos/${encodeURIComponent(settings.owner)}/${encodeURIComponent(
+  const tryUpload = async (assetName) => {
+    const url =
+      `https://uploads.github.com/repos/${encodeURIComponent(settings.owner)}/${encodeURIComponent(
         settings.name
-      )}/releases/${releaseId}/assets?per_page=100`,
-      { headers: githubHeaders(settings.token) }
-    );
-    if (existing.ok) {
-      const list = await existing.json();
-      const dup = (Array.isArray(list) ? list : []).find((a) => a.name === assetName);
-      if (dup) {
-        await fetch(
-          `https://api.github.com/repos/${encodeURIComponent(settings.owner)}/${encodeURIComponent(
-            settings.name
-          )}/releases/assets/${dup.id}`,
-          { method: "DELETE", headers: githubHeaders(settings.token) }
-        );
-      }
+      )}/releases/${releaseId}/assets?name=${encodeURIComponent(assetName)}`;
+
+    return fetch(url, {
+      method: "POST",
+      headers: {
+        Authorization: `Bearer ${settings.token}`,
+        "Content-Type": file.type || "application/octet-stream",
+        "Content-Length": String(file.size),
+        "User-Agent": "huanxiang-pan",
+        Accept: "application/vnd.github+json",
+      },
+      body: file,
+    });
+  };
+
+  let assetName = `${userDir(user)}__${name}`;
+
+  // 同名 asset 先删掉（要翻所有页，否则第 2 页之后的重名删不到）
+  try {
+    const list = await releaseAssetList(env, settings, releaseId);
+    for (const a of list) {
+      if (a.name === assetName) await deleteReleaseAsset(env, settings, a.id);
     }
   } catch {
     /* 删不掉就继续试上传 */
   }
-  const url =
-    `https://uploads.github.com/repos/${encodeURIComponent(settings.owner)}/${encodeURIComponent(
-      settings.name
-    )}/releases/${releaseId}/assets?name=${encodeURIComponent(assetName)}`;
 
-  const res = await fetch(url, {
-    method: "POST",
-    headers: {
-      Authorization: `Bearer ${settings.token}`,
-      "Content-Type": file.type || "application/octet-stream",
-      "Content-Length": String(file.size),
-      "User-Agent": "huanxiang-pan",
-      Accept: "application/vnd.github+json",
-    },
-    body: file,
-  });
+  let res = await tryUpload(assetName);
+
+  // 还是 422：多半是重名残留，加随机后缀再试一次
+  if (!res.ok && res.status === 422) {
+    const suffix = Math.random().toString(36).slice(2, 6);
+    const dot = name.lastIndexOf(".");
+    const basePart = dot > 0 ? name.slice(0, dot) : name;
+    const extPart = dot > 0 ? name.slice(dot) : "";
+    assetName = `${userDir(user)}__${basePart}.${suffix}${extPart}`;
+    res = await tryUpload(assetName);
+  }
 
   if (!res.ok) {
     const detail = await res.text().catch(() => "");
-    throw new Error("release_upload_failed: " + res.status + " " + detail.slice(0, 120));
+    throw new Error("release_upload_failed: " + res.status + " " + detail.slice(0, 160));
   }
+
   const asset = await res.json();
-  return { id: asset.id, name, size: asset.size };
+  return { id: asset.id, name, size: asset.size, assetName };
 }
+
 
 async function findReleaseAssetByName(env, settings, dirPrefix, fileName) {
   try {

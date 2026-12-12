@@ -2812,6 +2812,51 @@ async function publicReport(request, env) {
   return json({ ok: true, message: "已提交举报，站长会处理" });
 }
 
+async function adminReleaseDebug(request, env) {
+  const user = await currentUser(request, env);
+  if (!isAdmin(user)) return json({ error: "forbidden" }, 403);
+
+  const settings = await getSettings(env);
+  const row = await env.DB.prepare(`SELECT value FROM settings WHERE key = 'release_id'`).bind().first();
+  const releaseId = row && row.value ? Number(row.value) : null;
+
+  let assets = [];
+  let status = 0;
+  if (releaseId) {
+    const res = await fetch(
+      `https://api.github.com/repos/${encodeURIComponent(settings.owner)}/${encodeURIComponent(
+        settings.name
+      )}/releases/${releaseId}/assets?per_page=100`,
+      { headers: githubHeaders(settings.token) }
+    );
+    status = res.status;
+    if (res.ok) {
+      const list = await res.json();
+      assets = (Array.isArray(list) ? list : []).map((a) => ({ name: a.name, size: a.size, id: a.id }));
+    }
+  }
+
+  let parsed = [];
+  try {
+    parsed = await listReleaseAssets(env, settings, user);
+  } catch (e) {
+    parsed = [{ error: String(e) }];
+  }
+
+  return json({
+    ok: true,
+    repo: settings.owner + "/" + settings.name,
+    releaseId,
+    httpStatus: status,
+    assetCount: assets.length,
+    assets: assets.slice(0, 30),
+    parsedCount: parsed.length,
+    parsed: parsed.slice(0, 30),
+    userId: user.id,
+    userDir: userDir(user),
+  });
+}
+
 async function adminReports(request, env) {
   const user = await currentUser(request, env);
   if (!isAdmin(user)) return json({ error: "forbidden" }, 403);
@@ -4418,6 +4463,7 @@ const ROUTES = {
   "GET public/download": publicDownload,
   "POST public/report": publicReport,
   "GET admin/reports": adminReports,
+  "GET admin/release-debug": adminReleaseDebug,
   "POST admin/report-done": adminReportDone,
   "POST quick": quickShare,
   "GET quick/history": quickHistory,

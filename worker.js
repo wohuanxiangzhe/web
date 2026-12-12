@@ -1416,7 +1416,7 @@ async function moveItem(request, env) {
       row = null;
     }
 
-    const displayName = row ? row.display_name : safeName(segs.join("/") || "file");
+    const displayName = row ? row.display_name : safeName(rel.split("/").pop() || "file");
     await setFileMeta(env, user, assetName, toDir, displayName);
     __relAssetsCache = null;
     return json({ ok: true, moved: 1, toDir });

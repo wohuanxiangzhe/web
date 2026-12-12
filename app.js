@@ -2528,6 +2528,8 @@
           kind: item.kind || "repo",
           type: item.type,
           asset_id: item.asset_id,
+          assetName: item.assetName,
+          folder: item.folder,
           parts: item.parts,
           repo: item.repo || "main",
         },
@@ -2661,7 +2663,13 @@
       try {
         await api("move", {
           method: "POST",
-          body: { path: item.path, type: item.type, kind: item.kind || "repo", toDir },
+          body: {
+            path: item.path,
+            type: item.type,
+            kind: item.kind || "repo",
+            assetName: item.assetName,
+            toDir,
+          },
         });
         ok++;
       } catch (err) {
@@ -2679,17 +2687,9 @@
   }
 
   async function renameItem(item) {
-    if (item.kind === "release") {
-      if (!prefs.get().hideReleaseRenameWarn) {
-        const go = window.confirm(
-          "这个文件存在 GitHub Releases 里，改名要把文件重新上传一遍，可能要几十秒。\n\n继续吗？"
-        );
-        if (!go) return;
-      }
-      return renameRelease(item);
-    }
     const next = await askInput("改名", item.name);
     if (!next || !next.trim() || next.trim() === item.name) return;
+
     try {
       await api("rename", {
         method: "POST",
@@ -2698,6 +2698,8 @@
           name: next.trim(),
           type: item.type === "dir" ? "dir" : "file",
           kind: item.kind || "repo",
+          assetName: item.assetName,
+          folder: item.folder,
         },
       });
       toast("已改名");

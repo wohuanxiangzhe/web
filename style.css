@@ -2696,3 +2696,20 @@ body.dark .pub-item { background: var(--surface); }
 }
 
 .pub-report:hover { background: rgba(220, 38, 38, 0.08); color: var(--danger); }
+
+
+/* 上传目标提示 */
+.upload-target {
+  flex: none;
+  align-self: center;
+  padding: 4px 10px;
+  border-radius: 999px;
+  background: var(--brand-soft);
+  color: var(--brand);
+  font-size: 0.72rem;
+  font-weight: 600;
+  max-width: 200px;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}

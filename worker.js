@@ -1650,8 +1650,8 @@ async function uploadPart(request, env) {
   if (!name || part < 1 || total < 1 || part > total) return json({ error: "bad_part" }, 400);
   if (file.size > 20 * 1024 * 1024) return json({ error: "part_too_large", message: "分片超过 20MB" }, 413);
 
-  // 分片直接存 Releases，不占仓库容量（目录编码进名字）
-  const encBase = parent ? `${parent}@@${name}` : name;
+  // 分片直接存 Releases，不占仓库容量（目录只记在 file_meta，绝不写进文件名）
+  const encBase = name;
   const partName = `${encBase}.hxp${String(part).padStart(3, "0")}`;
   let asset;
   try {
@@ -1727,9 +1727,15 @@ async function uploadFile(request, env) {
         /* 查不到就用原名 */
       }
 
-      const encoded = parent ? `${parent}@@${releaseName}` : releaseName;
+      const encoded = releaseName;
       const asset = await uploadToRelease(file, user, encoded, env, settings);
-      await setFileMeta(env, user, `${userDir(user)}__${encoded}`, parent, releaseName);
+      await setFileMeta(
+        env,
+        user,
+        asset.assetName || `${userDir(user)}__${encoded}`,
+        parent,
+        releaseName
+      );
       __relAssetsCache = null;
       return json({ ok: true, name: releaseName, renamed: seq > 0, size: asset.size, kind: "release" });
     } catch (err) {

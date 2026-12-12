@@ -1042,7 +1042,16 @@ async function listFiles(request, env) {
   try {
     const relItems = await listReleaseAssets(env, settings, user);
     const folder = sub || "";
-    const matched = relItems.filter((it) => (it.folder || "") === folder);
+    let matched = relItems.filter((it) => (it.folder || "") === folder);
+
+    // 兜底：根目录一个都没匹配上、但 Releases 里确实有文件，就全列出来
+    if (!matched.length && !folder && relItems.length) {
+      matched = relItems.map((it) => ({
+        ...it,
+        name: it.folder ? it.folder + "/" + it.name : it.name,
+      }));
+    }
+
     items = items.concat(matched);
   } catch {
     /* 大文件区读不到不影响小文件 */

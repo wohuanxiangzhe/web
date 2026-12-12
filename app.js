@@ -3008,7 +3008,26 @@
         const tag = document.createElement("span");
         tag.className = "pill-role user";
         tag.textContent = "文件夹";
-        actions.append(tag);
+
+        const del = document.createElement("button");
+        del.className = "act";
+        del.type = "button";
+        del.title = "删除这个文件夹和里面的文件";
+        del.innerHTML =
+          '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8"><path d="M4 7h16"/><path d="M9 7V5h6v2"/><path d="M6 7l1 13h10l1-13"/></svg>';
+        del.addEventListener("click", async (e) => {
+          e.stopPropagation();
+          if (!window.confirm("删除文件夹「" + item.name + "」和里面的所有文件？")) return;
+          try {
+            const r = await api("folder-delete", { method: "POST", body: { folder: item.path } });
+            toast("已删除 " + (r.files || 0) + " 个文件");
+            loadFiles(pan.path);
+          } catch (err) {
+            toast(err.message || "删除失败");
+          }
+        });
+
+        actions.append(tag, del);
       } else {
         actions.append(sh, rn, mv, rm);
       }
@@ -3110,6 +3129,10 @@
   function renderCrumbs(box) {
     if (!box) return;
     box.textContent = "";
+
+    // 上传目标提示
+    const target = $("#uploadTarget");
+    if (target) target.textContent = "→ " + (pan.path || "根目录");
 
     const home = document.createElement("button");
     home.type = "button";

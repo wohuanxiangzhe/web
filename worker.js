@@ -2890,44 +2890,55 @@ async function adminReleaseDebug(request, env) {
   if (!isAdmin(user)) return json({ error: "forbidden" }, 403);
 
   const settings = await getSettings(env);
-  const row = await env.DB.prepare(`SELECT value FROM settings WHERE key = 'release_id'`).bind().first();
-  const releaseId = row && row.value ? Number(row.value) : null;
+  const repoBase = `https://api.github.com/repos/${encodeURIComponent(settings.owner)}/${encodeURIComponent(
+    settings.name
+  )}`;
 
-  let assets = [];
-  let status = 0;
-  if (releaseId) {
-    const res = await fetch(
-      `https://api.github.com/repos/${encodeURIComponent(settings.owner)}/${encodeURIComponent(
-        settings.name
-      )}/releases/${releaseId}/assets?per_page=100`,
-      { headers: githubHeaders(settings.token) }
-    );
-    status = res.status;
-    if (res.ok) {
-      const list = await res.json();
-      assets = (Array.isArray(list) ? list : []).map((a) => ({ name: a.name, size: a.size, id: a.id }));
-    }
-  }
-
-  let parsed = [];
-  try {
-    parsed = await listReleaseAssets(env, settings, user);
-  } catch (e) {
-    parsed = [{ error: String(e) }];
-  }
-
-  return json({
+  const out = {
     ok: true,
     repo: settings.owner + "/" + settings.name,
-    releaseId,
-    httpStatus: status,
-    assetCount: assets.length,
-    assets: assets.slice(0, 30),
-    parsedCount: parsed.length,
-    parsed: parsed.slice(0, 30),
+    tokenSet: Boolean(settings.token),
     userId: user.id,
     userDir: userDir(user),
-  });
+    releases: [],
+    totalAssets: 0,
+    mineAssets: [],
+    parsedCount: 0,
+    parsed: [],
+  };
+
+  try {
+    const rels = await fetch(`${repoBase}/releases?per_page=20`, { headers: githubHeaders(settings.token) });
+    out.releasesStatus = rels.status;
+    if (rels.ok) {
+      const list = await rels.json();
+      for (const r of Array.isArray(list) ? list : []) {
+        const ares = await fetch(`${repoBase}/releases/${r.id}/assets?per_page=100`, {
+          headers: githubHeaders(settings.token),
+        });
+        let names = [];
+        if (ares.ok) {
+          const chunk = await ares.json();
+          names = (Array.isArray(chunk) ? chunk : []).map((a) => a.name);
+        }
+        out.releases.push({ id: r.id, tag: r.tag_name, assetCount: names.length });
+        out.totalAssets += names.length;
+        out.mineAssets = out.mineAssets.concat(names.filter((n) => n.startsWith(userDir(user) + "__")).slice(0, 20));
+      }
+    }
+  } catch (e) {
+    out.releaseError = String(e);
+  }
+
+  try {
+    const parsed = await listReleaseAssets(env, settings, user);
+    out.parsedCount = parsed.length;
+    out.parsed = parsed.slice(0, 20);
+  } catch (e) {
+    out.parseError = String(e);
+  }
+
+  return json(out);
 }
 
 async function adminReports(request, env) {

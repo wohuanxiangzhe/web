@@ -3524,10 +3524,10 @@ async function getShare(token, rest, request, env) {
       });
     }
 
-    // 下载页：前端逐片合并，避免 Worker 30 秒超时
-    if (query.get("dl") === "1") {
+    // 默认打开分享页（不直接下载）
+    if (query.get("dl") !== "1") {
       return new Response(multipartSharePage(row, parts.length), {
-        headers: { "Content-Type": "text/html; charset=utf-8", "Cache-Control": "no-store" },
+        headers: { "Content-Type": "text/html; charset=utf-8", "Cache-Control": "no-store", ...setCodeCookie },
       });
     }
 

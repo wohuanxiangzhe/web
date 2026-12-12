@@ -391,52 +391,50 @@ async function listReleaseAssets(env, settings, user) {
     return __relAssetsCache;
   }
 
-  const cached = await env.DB.prepare(`SELECT value FROM settings WHERE key = 'release_id'`)
-    .bind()
-    .first();
-  if (!cached || !cached.value) return [];
+  // 扫描仓库里所有 Releases（文件可能分散在多个 release）
+  const repoBase = `https://api.github.com/repos/${encodeURIComponent(settings.owner)}/${encodeURIComponent(
+    settings.name
+  )}`;
 
-  let releaseId = Number(cached.value);
-
-  // 缓存的 release 可能已被删除，重新解析
-  let assets = [];
-  for (let page = 1; page <= 5; page++) {
-    const res = await fetch(
-      `https://api.github.com/repos/${encodeURIComponent(settings.owner)}/${encodeURIComponent(
-        settings.name
-      )}/releases/${releaseId}/assets?per_page=100&page=${page}`,
-      { headers: githubHeaders(settings.token) }
-    );
-    if (res.status === 404 && page === 1) {
-      try {
-        releaseId = await getReleaseId(env, settings);
-        const retry = await fetch(
-          `https://api.github.com/repos/${encodeURIComponent(settings.owner)}/${encodeURIComponent(
-            settings.name
-          )}/releases/${releaseId}/assets?per_page=100&page=1`,
-          { headers: githubHeaders(settings.token) }
-        );
-        if (retry.ok) {
-          const chunk0 = await retry.json();
-          if (Array.isArray(chunk0) && chunk0.length) {
-            assets = assets.concat(chunk0);
-            if (chunk0.length < 100) break;
-            continue;
-          }
-        }
-      } catch {
-        /* 忽略 */
-      }
-      break;
+  let releaseIds = [];
+  try {
+    const rels = await fetch(`${repoBase}/releases?per_page=20`, {
+      headers: githubHeaders(settings.token),
+    });
+    if (rels.ok) {
+      const list = await rels.json();
+      releaseIds = (Array.isArray(list) ? list : []).map((r) => r.id);
     }
-    if (!res.ok) break;
-    const chunk = await res.json();
-    if (!Array.isArray(chunk) || !chunk.length) break;
-    assets = assets.concat(chunk);
-    if (chunk.length < 100) break;
+  } catch {
+    /* 忽略 */
   }
+
+  if (!releaseIds.length) {
+    const cached = await env.DB.prepare(`SELECT value FROM settings WHERE key = 'release_id'`).bind().first();
+    if (cached && cached.value) releaseIds = [Number(cached.value)];
+  }
+
+  let assets = [];
+  for (const rid of releaseIds) {
+    for (let page = 1; page <= 5; page++) {
+      let chunk = null;
+      try {
+        const res = await fetch(`${repoBase}/releases/${rid}/assets?per_page=100&page=${page}`, {
+          headers: githubHeaders(settings.token),
+        });
+        if (!res.ok) break;
+        chunk = await res.json();
+      } catch {
+        break;
+      }
+      if (!Array.isArray(chunk) || !chunk.length) break;
+      assets = assets.concat(chunk);
+      if (chunk.length < 100) break;
+    }
+  }
+
   const prefix = `${userDir(user)}__`;
-  const all = (Array.isArray(assets) ? assets : [])
+  const all = assets
     .filter((a) => a.name.startsWith(prefix))
     .map((a) => ({
       rawName: a.name.slice(prefix.length),
@@ -1824,14 +1822,22 @@ async function deleteFile(request, env) {
   }
 
   if (body?.kind === "release") {
-    const assetId = Number(body?.asset_id);
-    if (!assetId) return json({ error: "bad_asset" }, 400);
+    let assetId = Number(body?.asset_id) || 0;
+
+    // id 丢了就按名字找
+    if (!assetId) {
+      const hit = await findReleaseAssetByName(env, settings, userDir(user), rel.split("/").pop());
+      if (hit) assetId = hit.id;
+    }
+    if (!assetId) return json({ error: "not_found", message: "文件不存在" }, 404);
+
     const del = await fetch(
       `https://api.github.com/repos/${encodeURIComponent(r.owner)}/${encodeURIComponent(
         r.name
       )}/releases/assets/${assetId}`,
       { method: "DELETE", headers: githubHeaders(r.token) }
     );
+    __relAssetsCache = null;
     if (!del.ok) return json({ error: "delete_failed", status: del.status }, 502);
     return json({ ok: true });
   }

@@ -434,7 +434,7 @@ async function setFileMeta(env, user, assetName, folder, displayName) {
          display_name = excluded.display_name,
          updated_at = excluded.updated_at`
     )
-      .bind(assetName, user.id, folder || "", displayName, new Date().toISOString())
+      .bind(assetName, user.id, safeRelPath(folder || ""), displayName, new Date().toISOString())
       .run();
   } catch {
     /* 忽略 */
@@ -518,13 +518,13 @@ async function listReleaseAssets(env, settings, user) {
   const decode = (raw) => {
     const sep = raw.indexOf("@@");
     if (sep < 0) return { name: raw, folder: "" };
-    return { name: raw.slice(sep + 2), folder: raw.slice(0, sep) };
+    return { name: raw.slice(sep + 2), folder: safeRelPath(raw.slice(0, sep)) };
   };
 
   const items = normal.map((a) => {
     const meta = metaMap.get(a.assetName);
     const d = meta
-      ? { name: meta.display_name, folder: meta.folder || "" }
+      ? { name: meta.display_name, folder: safeRelPath(meta.folder || "") }
       : decode(a.rawName);
     return {
       name: d.name,
@@ -545,7 +545,7 @@ async function listReleaseAssets(env, settings, user) {
     const total = parts.reduce((n, a) => n + (a.size || 0), 0);
     const metaM = metaMap.get(m.assetName);
     const dd = metaM
-      ? { name: metaM.display_name, folder: metaM.folder || "" }
+      ? { name: metaM.display_name, folder: safeRelPath(metaM.folder || "") }
       : decode(baseName);
     items.push({
       name: dd.name,
@@ -1175,17 +1175,34 @@ async function listFiles(request, env) {
   try {
     const relItems = await listReleaseAssets(env, settings, user);
     const folder = sub || "";
-    let matched = relItems.filter((it) => (it.folder || "") === folder);
 
-    // 兜底：根目录一个都没匹配上、但 Releases 里确实有文件，就全列出来
-    if (!matched.length && !folder && relItems.length) {
-      matched = relItems.map((it) => ({
-        ...it,
-        name: it.folder ? it.folder + "/" + it.name : it.name,
-      }));
+    // 直接在这一层的文件
+    const matched = relItems.filter((it) => (it.folder || "") === folder);
+    items = items.concat(matched);
+
+    // 这一层下面的子文件夹（虚拟目录）
+    const prefix = folder ? folder + "/" : "";
+    const dirNames = new Set();
+    for (const it of relItems) {
+      const f = it.folder || "";
+      if (!f || f === folder) continue;
+      if (folder && !f.startsWith(prefix)) continue;
+      const rest = folder ? f.slice(prefix.length) : f;
+      if (!rest) continue;
+      dirNames.add(rest.split("/")[0]);
     }
 
-    items = items.concat(matched);
+    for (const d of dirNames) {
+      const path = folder ? `${folder}/${d}` : d;
+      if (items.some((x) => x.type === "dir" && x.name === d)) continue;
+      items.push({
+        name: d,
+        path,
+        type: "dir",
+        size: 0,
+        kind: "virtual-dir",
+      });
+    }
   } catch {
     /* 大文件区读不到不影响小文件 */
   }

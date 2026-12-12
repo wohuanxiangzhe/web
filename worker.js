@@ -4128,10 +4128,33 @@ async function getAsset(request, env) {
   if (!r.owner) return json({ error: "no_repo" }, 400);
 
   const url = new URL(request.url);
-  const id = Number(url.searchParams.get("id"));
+  let id = Number(url.searchParams.get("id")) || 0;
   const name = safeName(url.searchParams.get("name") || "download");
   const wantDl = url.searchParams.get("dl") === "1";
-  if (!id) return json({ error: "bad_id" }, 400);
+
+  // id 缺失或失效时，按名字在 Releases 里找
+  if (!id && name) {
+    try {
+      const relId = await getReleaseId(env, settings);
+      const listRes = await fetch(
+        `https://api.github.com/repos/${encodeURIComponent(settings.owner)}/${encodeURIComponent(
+          settings.name
+        )}/releases/${relId}/assets?per_page=100`,
+        { headers: githubHeaders(settings.token) }
+      );
+      if (listRes.ok) {
+        const list = await listRes.json();
+        const hit = (Array.isArray(list) ? list : []).find(
+          (a) => a.name === `${userDir(user)}__${name}` || a.name.endsWith("__" + name)
+        );
+        if (hit) id = hit.id;
+      }
+    } catch {
+      /* 忽略 */
+    }
+  }
+
+  if (!id) return json({ error: "not_found", message: "文件不存在" }, 404);
 
   const upstream = { ...githubHeaders(r.token), Accept: "application/octet-stream" };
   const range = request.headers.get("Range");

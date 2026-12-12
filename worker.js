@@ -1861,7 +1861,8 @@ async function createShare(request, env) {
   return json({ ok: true, token, url: `/s/${token}`, days, code: code || null });
 }
 
-function sharePageHtml(row, dir, items) {
+function sharePageHtml(row, dir, items, code) {
+  const codeQs = code ? "&code=" + encodeURIComponent(code) : "";
   const base = `/s/${row.token}`;
   const title = escapeHtml(row.name || "分享");
   const expireText = row.expires_at
@@ -1963,7 +1964,7 @@ async function renderFolderShare(env, settings, row, dir, code) {
       .sort((a, b) => (a.type === b.type ? a.name.localeCompare(b.name, "zh-CN") : a.type === "dir" ? -1 : 1));
   }
 
-  return new Response(sharePageHtml(row, dir, items), {
+  return new Response(sharePageHtml(row, dir, items, code), {
     headers: { "Content-Type": "text/html; charset=utf-8", "Cache-Control": "no-store" },
   });
 }

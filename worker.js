@@ -384,6 +384,72 @@ let __relAssetsCache = null;
 let __relAssetsAt = 0;
 let __relAssetsKey = "";
 
+
+/* ---------- 文件元数据（文件夹归类 / 改名，不动 Releases 里的实体） ---------- */
+
+let __metaReady = false;
+
+async function ensureFileMeta(env) {
+  if (__metaReady) return;
+  try {
+    await env.DB.prepare(
+      `CREATE TABLE IF NOT EXISTS file_meta (
+         asset_name   TEXT PRIMARY KEY,
+         user_id      INTEGER NOT NULL,
+         folder       TEXT NOT NULL DEFAULT '',
+         display_name TEXT NOT NULL,
+         updated_at   TEXT NOT NULL
+       )`
+    ).run();
+    __metaReady = true;
+  } catch {
+    /* 建表失败就用旧逻辑 */
+  }
+}
+
+async function getFileMeta(env, user) {
+  await ensureFileMeta(env);
+  try {
+    const { results } = await env.DB.prepare(
+      `SELECT asset_name, folder, display_name FROM file_meta WHERE user_id = ?1`
+    )
+      .bind(user.id)
+      .all();
+    const map = new Map();
+    for (const r of results || []) map.set(r.asset_name, r);
+    return map;
+  } catch {
+    return new Map();
+  }
+}
+
+async function setFileMeta(env, user, assetName, folder, displayName) {
+  await ensureFileMeta(env);
+  try {
+    await env.DB.prepare(
+      `INSERT INTO file_meta (asset_name, user_id, folder, display_name, updated_at)
+       VALUES (?1, ?2, ?3, ?4, ?5)
+       ON CONFLICT(asset_name) DO UPDATE SET
+         folder = excluded.folder,
+         display_name = excluded.display_name,
+         updated_at = excluded.updated_at`
+    )
+      .bind(assetName, user.id, folder || "", displayName, new Date().toISOString())
+      .run();
+  } catch {
+    /* 忽略 */
+  }
+}
+
+async function dropFileMeta(env, assetName) {
+  await ensureFileMeta(env);
+  try {
+    await env.DB.prepare(`DELETE FROM file_meta WHERE asset_name = ?1`).bind(assetName).run();
+  } catch {
+    /* 忽略 */
+  }
+}
+
 async function listReleaseAssets(env, settings, user) {
   const cacheKey = userDir(user) + "|" + (settings.owner || "");
   const now = Date.now();
@@ -434,9 +500,12 @@ async function listReleaseAssets(env, settings, user) {
   }
 
   const prefix = `${userDir(user)}__`;
+  const metaMap = await getFileMeta(env, user);
+
   const all = assets
     .filter((a) => a.name.startsWith(prefix))
     .map((a) => ({
+      assetName: a.name,
       rawName: a.name.slice(prefix.length),
       size: a.size,
       id: a.id,
@@ -453,11 +522,15 @@ async function listReleaseAssets(env, settings, user) {
   };
 
   const items = normal.map((a) => {
-    const d = decode(a.rawName);
+    const meta = metaMap.get(a.assetName);
+    const d = meta
+      ? { name: meta.display_name, folder: meta.folder || "" }
+      : decode(a.rawName);
     return {
       name: d.name,
       path: d.folder ? `${d.folder}/${d.name}` : d.name,
       folder: d.folder,
+      assetName: a.assetName,
       type: "file",
       size: a.size,
       kind: "release",
@@ -470,11 +543,15 @@ async function listReleaseAssets(env, settings, user) {
     const baseName = m.rawName.slice(0, -".hxm.json".length);
     const parts = all.filter((a) => a.rawName.startsWith(baseName + ".hxp"));
     const total = parts.reduce((n, a) => n + (a.size || 0), 0);
-    const dd = decode(baseName);
+    const metaM = metaMap.get(m.assetName);
+    const dd = metaM
+      ? { name: metaM.display_name, folder: metaM.folder || "" }
+      : decode(baseName);
     items.push({
       name: dd.name,
       path: dd.folder ? `${dd.folder}/${dd.name}` : dd.name,
       folder: dd.folder,
+      assetName: m.assetName,
       type: "file",
       size: total,
       kind: "release-multipart",
@@ -1305,7 +1382,28 @@ async function moveItem(request, env) {
   const toDir = safeRelPath(body?.toDir || "");
   if (!rel) return json({ error: "bad_path" }, 400);
 
-  if (kind === "release") return json({ error: "release_no_move", message: "Releases 里的文件不能移动" }, 400);
+  // Releases 文件：只改元数据里的文件夹，不动实体
+  if (kind === "release" || kind === "release-multipart") {
+    const assetName = String(body?.assetName || "");
+    if (!assetName) return json({ error: "bad_asset", message: "缺少文件标识" }, 400);
+
+    await ensureFileMeta(env);
+    let row = null;
+    try {
+      row = await env.DB.prepare(
+        `SELECT display_name FROM file_meta WHERE asset_name = ?1`
+      )
+        .bind(assetName)
+        .first();
+    } catch {
+      row = null;
+    }
+
+    const displayName = row ? row.display_name : safeName(segs.join("/") || "file");
+    await setFileMeta(env, user, assetName, toDir, displayName);
+    __relAssetsCache = null;
+    return json({ ok: true, moved: 1, toDir });
+  }
 
   const base = userDir(user);
   const segs = rel.split("/");
@@ -1361,11 +1459,27 @@ async function renameItem(request, env) {
   if (!settings.owner || !settings.token) return json({ error: "no_write" }, 400);
 
   const body = await request.json().catch(() => null);
-  if (body?.kind === "release") {
-    return json(
-      { error: "release_no_rename", message: "存在 Releases 里的文件不支持改名，只能删了重传" },
-      400
-    );
+  if (body?.kind === "release" || body?.kind === "release-multipart") {
+    const assetName = String(body?.assetName || "");
+    const newName = safeName(body?.name || "");
+    if (!assetName || !newName) return json({ error: "bad_name", message: "名字不能为空" }, 400);
+
+    await ensureFileMeta(env);
+    let row = null;
+    try {
+      row = await env.DB.prepare(
+        `SELECT folder, display_name FROM file_meta WHERE asset_name = ?1`
+      )
+        .bind(assetName)
+        .first();
+    } catch {
+      row = null;
+    }
+
+    const folder = row ? row.folder || "" : String(body?.folder || "");
+    await setFileMeta(env, user, assetName, folder, newName);
+    __relAssetsCache = null;
+    return json({ ok: true, name: newName, folder });
   }
   const relRaw = safeRelPath(body?.path || "");
   const newName = safeName(body?.name || "");
@@ -1502,6 +1616,7 @@ async function uploadPart(request, env) {
     try {
       const mf = new File([manifest], `${encBase}.hxm.json`, { type: "application/json" });
       await uploadToRelease(mf, user, `${encBase}.hxm.json`, env, settings);
+      await setFileMeta(env, user, `${userDir(user)}__${encBase}.hxm.json`, parent, name);
     } catch (err) {
       return json({ error: "manifest_failed", message: String(err.message || "").slice(0, 160) }, 502);
     }
@@ -1558,6 +1673,7 @@ async function uploadFile(request, env) {
 
       const encoded = parent ? `${parent}@@${releaseName}` : releaseName;
       const asset = await uploadToRelease(file, user, encoded, env, settings);
+      await setFileMeta(env, user, `${userDir(user)}__${encoded}`, parent, releaseName);
       __relAssetsCache = null;
       return json({ ok: true, name: releaseName, renamed: seq > 0, size: asset.size, kind: "release" });
     } catch (err) {
@@ -1837,6 +1953,7 @@ async function deleteFile(request, env) {
       )}/releases/assets/${assetId}`,
       { method: "DELETE", headers: githubHeaders(r.token) }
     );
+    if (body?.assetName) await dropFileMeta(env, String(body.assetName));
     __relAssetsCache = null;
     if (!del.ok) return json({ error: "delete_failed", status: del.status }, 502);
     return json({ ok: true });

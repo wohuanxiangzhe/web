@@ -589,8 +589,10 @@
     const bulkMoveBtn = $("#bulkMove");
     if (bulkMoveBtn) {
       bulkMoveBtn.addEventListener("click", async () => {
-        if (!pan.selected.size) return;
-        await openMove(Array.from(pan.selected), true);
+        if (!selected.size) return;
+        const items = pan.items.filter((it) => selected.has(it.path));
+        if (!items.length) return;
+        await openMove(items);
       });
     }
     $("#bulkClear").addEventListener("click", () => {

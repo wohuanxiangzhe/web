@@ -3000,7 +3000,16 @@
         openMove(item);
       });
 
-      actions.append(sh, rn, mv, rm);
+      // 虚拟文件夹（Releases 里归类出来的）不支持分享/改名/删除
+      if (item.kind === "virtual-dir") {
+        actions.textContent = "";
+        const tag = document.createElement("span");
+        tag.className = "pill-role user";
+        tag.textContent = "文件夹";
+        actions.append(tag);
+      } else {
+        actions.append(sh, rn, mv, rm);
+      }
       row.append(actions);
 
       row.addEventListener("click", () => {

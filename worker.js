@@ -12,7 +12,8 @@ const PBKDF2_ITERATIONS = 10000;
 // Worker 免费计划内存 128MB，文件要转 base64，30MB 是安全上限
 const MAX_UPLOAD = 30 * 1024 * 1024;
 // 超过这个大小改走 GitHub Releases（二进制直传，不经过 base64）
-const RELEASE_THRESHOLD = 15 * 1024 * 1024;
+// 全部文件走 Releases，仓库目录只留文件夹结构
+const RELEASE_THRESHOLD = 0;
 const MAX_RELEASE_UPLOAD = 90 * 1024 * 1024;
 const RELEASE_TAG = "huanxiang-files";
 
@@ -381,15 +382,20 @@ async function listReleaseAssets(env, settings, user) {
     .first();
   if (!cached || !cached.value) return [];
 
-  const res = await fetch(
-    `https://api.github.com/repos/${encodeURIComponent(settings.owner)}/${encodeURIComponent(
-      settings.name
-    )}/releases/${cached.value}/assets?per_page=100`,
-    { headers: githubHeaders(settings.token) }
-  );
-  if (!res.ok) return [];
-
-  const assets = await res.json();
+  let assets = [];
+  for (let page = 1; page <= 5; page++) {
+    const res = await fetch(
+      `https://api.github.com/repos/${encodeURIComponent(settings.owner)}/${encodeURIComponent(
+        settings.name
+      )}/releases/${cached.value}/assets?per_page=100&page=${page}`,
+      { headers: githubHeaders(settings.token) }
+    );
+    if (!res.ok) break;
+    const chunk = await res.json();
+    if (!Array.isArray(chunk) || !chunk.length) break;
+    assets = assets.concat(chunk);
+    if (chunk.length < 100) break;
+  }
   const prefix = `${userDir(user)}__`;
   const all = (Array.isArray(assets) ? assets : [])
     .filter((a) => a.name.startsWith(prefix))
@@ -403,21 +409,35 @@ async function listReleaseAssets(env, settings, user) {
   const manifests = all.filter((a) => a.rawName.endsWith(".hxm.json"));
   const normal = all.filter((a) => !a.rawName.includes(".hxp") && !a.rawName.endsWith(".hxm.json"));
 
-  const items = normal.map((a) => ({
-    name: a.rawName,
-    type: "file",
-    size: a.size,
-    kind: "release",
-    asset_id: a.id,
-    created_at: a.created_at,
-  }));
+  const decode = (raw) => {
+    const sep = raw.indexOf("@@");
+    if (sep < 0) return { name: raw, folder: "" };
+    return { name: raw.slice(sep + 2), folder: raw.slice(0, sep) };
+  };
+
+  const items = normal.map((a) => {
+    const d = decode(a.rawName);
+    return {
+      name: d.name,
+      path: d.folder ? `${d.folder}/${d.name}` : d.name,
+      folder: d.folder,
+      type: "file",
+      size: a.size,
+      kind: "release",
+      asset_id: a.id,
+      created_at: a.created_at,
+    };
+  });
 
   for (const m of manifests) {
     const baseName = m.rawName.slice(0, -".hxm.json".length);
     const parts = all.filter((a) => a.rawName.startsWith(baseName + ".hxp"));
     const total = parts.reduce((n, a) => n + (a.size || 0), 0);
+    const dd = decode(baseName);
     items.push({
-      name: baseName,
+      name: dd.name,
+      path: dd.folder ? `${dd.folder}/${dd.name}` : dd.name,
+      folder: dd.folder,
       type: "file",
       size: total,
       kind: "release-multipart",
@@ -1394,8 +1414,9 @@ async function uploadPart(request, env) {
   if (!name || part < 1 || total < 1 || part > total) return json({ error: "bad_part" }, 400);
   if (file.size > 20 * 1024 * 1024) return json({ error: "part_too_large", message: "分片超过 20MB" }, 413);
 
-  // 分片直接存 Releases，不占仓库容量
-  const partName = `${name}.hxp${String(part).padStart(3, "0")}`;
+  // 分片直接存 Releases，不占仓库容量（目录编码进名字）
+  const encBase = parent ? `${parent}@@${name}` : name;
+  const partName = `${encBase}.hxp${String(part).padStart(3, "0")}`;
   let asset;
   try {
     asset = await uploadToRelease(file, user, partName, env, settings);
@@ -1413,8 +1434,8 @@ async function uploadPart(request, env) {
       kind: "release-multipart",
     });
     try {
-      const mf = new File([manifest], `${name}.hxm.json`, { type: "application/json" });
-      await uploadToRelease(mf, user, `${name}.hxm.json`, env, settings);
+      const mf = new File([manifest], `${encBase}.hxm.json`, { type: "application/json" });
+      await uploadToRelease(mf, user, `${encBase}.hxm.json`, env, settings);
     } catch (err) {
       return json({ error: "manifest_failed", message: String(err.message || "").slice(0, 160) }, 502);
     }
@@ -1469,7 +1490,9 @@ async function uploadFile(request, env) {
         /* 查不到就用原名 */
       }
 
-      const asset = await uploadToRelease(file, user, releaseName, env, settings);
+      const encoded = parent ? `${parent}@@${releaseName}` : releaseName;
+      const asset = await uploadToRelease(file, user, encoded, env, settings);
+      __relAssetsCache = null;
       return json({ ok: true, name: releaseName, renamed: seq > 0, size: asset.size, kind: "release" });
     } catch (err) {
       return json({ error: "upload_failed", message: String(err).slice(0, 160) }, 502);
@@ -1695,6 +1718,7 @@ async function deleteFile(request, env) {
     const base = `${userDir(user)}/${rel}`;
 
     if (body?.kind === "release-multipart") {
+      const encRel = rel.split("/").join("@@");
       // 分片在 Releases 里，按名字清
       const cached = await env.DB.prepare(`SELECT value FROM settings WHERE key = 'release_id'`).bind().first();
       if (cached && cached.value) {
@@ -1706,7 +1730,7 @@ async function deleteFile(request, env) {
         );
         if (listRes.ok) {
           const assets = await listRes.json();
-          const prefix = `${userDir(user)}__${rel}`;
+          const prefix = `${userDir(user)}__${encRel}`;
           for (const a of Array.isArray(assets) ? assets : []) {
             if (a.name.startsWith(prefix + ".hxp") || a.name === prefix + ".hxm.json") {
               await fetch(
@@ -3504,7 +3528,7 @@ async function getShare(token, rest, request, env) {
     if (query.get("part")) {
       const partNo = Number(query.get("part"));
       const target = parts.find(
-        (p) => p.rawName === `${row.path}.hxp${String(partNo).padStart(3, "0")}`
+        (p) => p.rawName === `${encodeRel(row.path)}.hxp${String(partNo).padStart(3, "0")}`
       );
       if (!target) return json({ error: "not_found" }, 404);
 
@@ -3819,24 +3843,34 @@ async function adminStats(request, env) {
   });
 }
 
+function encodeRel(rel) {
+  return String(rel || "").split("/").join("@@");
+}
+
 async function releaseMultipartAssets(env, settings, user, name) {
+  const encName = encodeRel(name);
   const cached = await env.DB.prepare(`SELECT value FROM settings WHERE key = 'release_id'`).bind().first();
   if (!cached || !cached.value) return [];
 
-  const res = await fetch(
-    `https://api.github.com/repos/${encodeURIComponent(settings.owner)}/${encodeURIComponent(
-      settings.name
-    )}/releases/${cached.value}/assets?per_page=100`,
-    { headers: githubHeaders(settings.token) }
-  );
-  if (!res.ok) return [];
-
-  const assets = await res.json();
+  let assets = [];
+  for (let page = 1; page <= 5; page++) {
+    const res = await fetch(
+      `https://api.github.com/repos/${encodeURIComponent(settings.owner)}/${encodeURIComponent(
+        settings.name
+      )}/releases/${cached.value}/assets?per_page=100&page=${page}`,
+      { headers: githubHeaders(settings.token) }
+    );
+    if (!res.ok) break;
+    const chunk = await res.json();
+    if (!Array.isArray(chunk) || !chunk.length) break;
+    assets = assets.concat(chunk);
+    if (chunk.length < 100) break;
+  }
   const prefix = `${userDir(user)}__`;
   return (Array.isArray(assets) ? assets : [])
     .filter((a) => a.name.startsWith(prefix))
     .map((a) => ({ id: a.id, rawName: a.name.slice(prefix.length), size: a.size }))
-    .filter((a) => a.rawName.startsWith(name + ".hxp"))
+    .filter((a) => a.rawName.startsWith(encName + ".hxp"))
     .sort((a, b) => a.rawName.localeCompare(b.rawName));
 }
 
@@ -3935,7 +3969,7 @@ async function downloadReleaseMultipart(request, env) {
   const partNo = Number(url.searchParams.get("part"));
   if (partNo) {
     const target = parts.find(
-      (p) => p.rawName === `${name}.hxp${String(partNo).padStart(3, "0")}`
+      (p) => p.rawName === `${encodeRel(name)}.hxp${String(partNo).padStart(3, "0")}`
     );
     if (!target) return json({ error: "not_found" }, 404);
 

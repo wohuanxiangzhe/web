@@ -2835,7 +2835,15 @@
     panel.textContent = "";
     panel.className = pan.view === "grid" ? "panel grid-view" : "panel";
     items.forEach((it) => {
-      panel.append(pan.view === "grid" ? gridCell(it) : fileRow(it));
+      try {
+        panel.append(pan.view === "grid" ? gridCell(it) : fileRow(it));
+      } catch (err) {
+        console.error("render item failed", it, err);
+        const row = document.createElement("div");
+        row.className = "row";
+        row.textContent = (it && it.name ? it.name : "未知文件") + "（渲染失败）";
+        panel.append(row);
+      }
     });
   }
 

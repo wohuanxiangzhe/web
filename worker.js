@@ -1039,12 +1039,13 @@ async function listFiles(request, env) {
     }
   }
 
-  if (!sub) {
-    try {
-      items = items.concat(await listReleaseAssets(env, settings, user));
-    } catch {
-      /* 大文件区读不到不影响小文件 */
-    }
+  try {
+    const relItems = await listReleaseAssets(env, settings, user);
+    const folder = sub || "";
+    const matched = relItems.filter((it) => (it.folder || "") === folder);
+    items = items.concat(matched);
+  } catch {
+    /* 大文件区读不到不影响小文件 */
   }
 
   return json({ ok: true, path: sub, branch: settings.branch, items });

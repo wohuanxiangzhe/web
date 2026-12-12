@@ -507,6 +507,25 @@ async function uploadToRelease(file, user, name, env, settings) {
   return { id: asset.id, name, size: asset.size };
 }
 
+async function findReleaseAssetByName(env, settings, dirPrefix, fileName) {
+  try {
+    const relId = await getReleaseId(env, settings);
+    const res = await fetch(
+      `https://api.github.com/repos/${encodeURIComponent(settings.owner)}/${encodeURIComponent(
+        settings.name
+      )}/releases/${relId}/assets?per_page=100`,
+      { headers: githubHeaders(settings.token) }
+    );
+    if (!res.ok) return null;
+    const list = await res.json();
+    const want = `${dirPrefix}__${fileName}`;
+    const hit = (Array.isArray(list) ? list : []).find((a) => a.name === want || a.name.endsWith("__" + fileName));
+    return hit || null;
+  } catch {
+    return null;
+  }
+}
+
 async function fetchReleaseAsset(env, settings, assetId) {
   return fetch(
     `https://api.github.com/repos/${encodeURIComponent(settings.owner)}/${encodeURIComponent(
@@ -3718,12 +3737,29 @@ async function getShare(token, rest, request, env) {
 
   let res;
   if (row.kind === "release") {
-    res = await fetch(
-      `https://api.github.com/repos/${encodeURIComponent(settings.owner)}/${encodeURIComponent(
-        settings.name
-      )}/releases/assets/${row.asset_id}`,
-      { headers: { ...upstream, Accept: "application/octet-stream" } }
-    );
+    if (row.asset_id) {
+      res = await fetch(
+        `https://api.github.com/repos/${encodeURIComponent(settings.owner)}/${encodeURIComponent(
+          settings.name
+        )}/releases/assets/${row.asset_id}`,
+        { headers: { ...upstream, Accept: "application/octet-stream" } }
+      );
+    }
+
+    // asset 被替换或删除时按名字重新找
+    if (!res || (!res.ok && res.status !== 206)) {
+      const hit = await findReleaseAssetByName(env, settings, userDir({ id: row.user_id }), row.name);
+      if (hit) {
+        res = await fetch(
+          `https://api.github.com/repos/${encodeURIComponent(settings.owner)}/${encodeURIComponent(
+            settings.name
+          )}/releases/assets/${hit.id}`,
+          { headers: { ...upstream, Accept: "application/octet-stream" } }
+        );
+      }
+    }
+
+    if (!res) return json({ error: "not_found", message: "文件不存在" }, 404);
   } else {
     res = await fetch(githubRawUrl(settings.owner, settings.name, settings.branch, row.path), {
       headers: upstream,

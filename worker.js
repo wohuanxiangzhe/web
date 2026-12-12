@@ -336,7 +336,21 @@ async function getReleaseId(env, settings) {
   const cached = await env.DB.prepare(`SELECT value FROM settings WHERE key = 'release_id'`)
     .bind()
     .first();
-  if (cached && cached.value) return Number(cached.value);
+
+  if (cached && cached.value) {
+    // 校验这个 release 还在
+    try {
+      const check = await fetch(
+        `https://api.github.com/repos/${encodeURIComponent(settings.owner)}/${encodeURIComponent(
+          settings.name
+        )}/releases/${cached.value}`,
+        { headers: githubHeaders(settings.token) }
+      );
+      if (check.ok) return Number(cached.value);
+    } catch {
+      /* 校验失败就重新找 */
+    }
+  }
 
   const base = `https://api.github.com/repos/${encodeURIComponent(settings.owner)}/${encodeURIComponent(
     settings.name
@@ -382,14 +396,39 @@ async function listReleaseAssets(env, settings, user) {
     .first();
   if (!cached || !cached.value) return [];
 
+  let releaseId = Number(cached.value);
+
+  // 缓存的 release 可能已被删除，重新解析
   let assets = [];
   for (let page = 1; page <= 5; page++) {
     const res = await fetch(
       `https://api.github.com/repos/${encodeURIComponent(settings.owner)}/${encodeURIComponent(
         settings.name
-      )}/releases/${cached.value}/assets?per_page=100&page=${page}`,
+      )}/releases/${releaseId}/assets?per_page=100&page=${page}`,
       { headers: githubHeaders(settings.token) }
     );
+    if (res.status === 404 && page === 1) {
+      try {
+        releaseId = await getReleaseId(env, settings);
+        const retry = await fetch(
+          `https://api.github.com/repos/${encodeURIComponent(settings.owner)}/${encodeURIComponent(
+            settings.name
+          )}/releases/${releaseId}/assets?per_page=100&page=1`,
+          { headers: githubHeaders(settings.token) }
+        );
+        if (retry.ok) {
+          const chunk0 = await retry.json();
+          if (Array.isArray(chunk0) && chunk0.length) {
+            assets = assets.concat(chunk0);
+            if (chunk0.length < 100) break;
+            continue;
+          }
+        }
+      } catch {
+        /* 忽略 */
+      }
+      break;
+    }
     if (!res.ok) break;
     const chunk = await res.json();
     if (!Array.isArray(chunk) || !chunk.length) break;
@@ -3943,14 +3982,39 @@ async function releaseMultipartAssets(env, settings, user, name) {
   const cached = await env.DB.prepare(`SELECT value FROM settings WHERE key = 'release_id'`).bind().first();
   if (!cached || !cached.value) return [];
 
+  let releaseId = Number(cached.value);
+
+  // 缓存的 release 可能已被删除，重新解析
   let assets = [];
   for (let page = 1; page <= 5; page++) {
     const res = await fetch(
       `https://api.github.com/repos/${encodeURIComponent(settings.owner)}/${encodeURIComponent(
         settings.name
-      )}/releases/${cached.value}/assets?per_page=100&page=${page}`,
+      )}/releases/${releaseId}/assets?per_page=100&page=${page}`,
       { headers: githubHeaders(settings.token) }
     );
+    if (res.status === 404 && page === 1) {
+      try {
+        releaseId = await getReleaseId(env, settings);
+        const retry = await fetch(
+          `https://api.github.com/repos/${encodeURIComponent(settings.owner)}/${encodeURIComponent(
+            settings.name
+          )}/releases/${releaseId}/assets?per_page=100&page=1`,
+          { headers: githubHeaders(settings.token) }
+        );
+        if (retry.ok) {
+          const chunk0 = await retry.json();
+          if (Array.isArray(chunk0) && chunk0.length) {
+            assets = assets.concat(chunk0);
+            if (chunk0.length < 100) break;
+            continue;
+          }
+        }
+      } catch {
+        /* 忽略 */
+      }
+      break;
+    }
     if (!res.ok) break;
     const chunk = await res.json();
     if (!Array.isArray(chunk) || !chunk.length) break;

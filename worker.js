@@ -4,8 +4,8 @@
 
 const SESSION_COOKIE = "hx_session";
 // 旧域名访问时自动跳到新域名，旧分享链接不会失效
-const LEGACY_HOSTS = ["winterplum.cc.cd"];
-const CANONICAL_HOST = "winterplum.dpdns.org";
+const LEGACY_HOSTS = ["winterplum.dpdns.org", "web.2449821254.workers.dev"];
+const CANONICAL_HOST = "winterplum.cc.cd";
 const SESSION_SECONDS = 30 * 24 * 3600;
 // Workers 免费计划单次 CPU 只有 10ms，PBKDF2 迭代不能开太高。
 const PBKDF2_ITERATIONS = 10000;
@@ -720,7 +720,7 @@ async function logActivity(env, user, action, name, size, path) {
 // 现有 widget 的 sitekey（公开信息，写死没问题），环境变量可覆盖
 const TURNSTILE_DEFAULT_SITEKEY = "0x4AAAAAAGhRQ1sGCa0Hoeud";
 const TURNSTILE_ACTION = "signup";
-const TURNSTILE_HOSTNAMES = ["winterplum.dpdns.org", "web.2449821254.workers.dev"];
+const TURNSTILE_HOSTNAMES = ["winterplum.cc.cd", "winterplum.dpdns.org", "web.2449821254.workers.dev"];
 
 const turnstileKey = (env) =>
   String(env.TURNSTILE_SITE_KEY || TURNSTILE_DEFAULT_SITEKEY).trim();

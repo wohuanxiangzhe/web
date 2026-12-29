@@ -1,7 +1,0 @@
-worker.js
-wrangler.jsonc
-README.md
-test_flow.mjs
-w_under_test.mjs
-.git
-node_modules

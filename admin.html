@@ -1,0 +1,211 @@
+<!doctype html>
+<html lang="zh-CN">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<title>管理 · 网络验证</title>
+<meta name="theme-color" content="#ffffff">
+<meta name="robots" content="noindex">
+<link rel="icon" href="/favicon.svg" type="image/svg+xml">
+<link rel="stylesheet" href="/style.css">
+</head>
+<body data-page="admin">
+
+<header class="nav">
+  <a class="brand" href="/">
+    <span class="brand-mark">验</span>
+    网络验证
+  </a>
+  <nav class="nav-links">
+    <a href="/">验证</a>
+  </nav>
+  <button class="btn btn-ghost btn-sm" id="btnLogout" type="button" hidden>退出</button>
+</header>
+
+<main class="wrap">
+
+  <section id="loginBox" hidden>
+    <div class="login-card">
+      <h2>管理员登录</h2>
+      <form id="loginForm">
+        <div class="field">
+          <label for="username">用户名</label>
+          <input id="username" type="text" autocomplete="username" required>
+        </div>
+        <div class="field">
+          <label for="password">密码</label>
+          <input id="password" type="password" autocomplete="current-password" required>
+        </div>
+        <div class="alert" id="loginAlert" role="alert"></div>
+        <button class="btn btn-primary btn-block" type="submit">登录</button>
+      </form>
+    </div>
+  </section>
+
+  <section id="adminBox" hidden>
+
+    <div class="stat-grid" id="statGrid">
+      <div class="stat"><b id="sTotal">—</b><span>总卡密</span></div>
+      <div class="stat"><b id="sValid">—</b><span>有效</span></div>
+      <div class="stat"><b id="sPending">—</b><span>未激活</span></div>
+      <div class="stat"><b id="sExpired">—</b><span>已过期</span></div>
+      <div class="stat"><b id="sBanned">—</b><span>已禁用</span></div>
+      <div class="stat"><b id="sDevices">—</b><span>绑定设备</span></div>
+      <div class="stat"><b id="sOnline">—</b><span>在线设备</span></div>
+      <div class="stat"><b id="sToday">—</b><span>24h 验证</span></div>
+    </div>
+
+    <div class="card">
+      <h3>生成卡密</h3>
+      <div class="gen-grid">
+        <div class="field">
+          <label for="genDays">有效天数</label>
+          <input id="genDays" type="number" min="0" max="3650" value="30">
+          <p class="hint">填 0 = 永久</p>
+        </div>
+        <div class="field">
+          <label for="genCount">生成数量</label>
+          <input id="genCount" type="number" min="1" max="200" value="1">
+        </div>
+        <div class="field">
+          <label for="genDevices">可绑定设备</label>
+          <input id="genDevices" type="number" min="1" max="20" value="1">
+        </div>
+        <div class="field">
+          <label for="genStart">计时方式</label>
+          <select id="genStart">
+            <option value="created">创建时开始计时</option>
+            <option value="activation">首次使用开始计时</option>
+          </select>
+        </div>
+        <div class="field">
+          <label for="genType">类型（可选）</label>
+          <input id="genType" type="text" maxlength="20" placeholder="月卡 / 季卡 / 年卡">
+        </div>
+        <div class="field">
+          <label for="genPrefix">前缀（4 位，可选）</label>
+          <input id="genPrefix" type="text" maxlength="4" placeholder="ABCD">
+        </div>
+      </div>
+      <div class="field">
+        <label for="genBatch">批次（可选）</label>
+        <input id="genBatch" type="text" maxlength="24" placeholder="留空自动生成，比如 2026-12-29">
+      </div>
+      <div class="field">
+        <label for="genNote">备注</label>
+        <input id="genNote" type="text" maxlength="100" placeholder="比如：客户 A">
+      </div>
+      <button class="btn btn-primary" id="btnGen" type="button">生成</button>
+      <div class="result" id="genResult" hidden></div>
+    </div>
+
+    <div class="card">
+      <div class="card-head">
+        <h3>卡密列表</h3>
+        <div class="card-tools">
+          <input id="searchInput" class="search" type="search" placeholder="搜索卡密">
+          <select id="statusSelect" class="select" title="状态">
+            <option value="">全部状态</option>
+            <option value="valid">有效</option>
+            <option value="pending">未激活</option>
+            <option value="expired">已过期</option>
+            <option value="banned">已禁用</option>
+          </select>
+          <select id="typeSelect" class="select" title="类型">
+            <option value="">全部类型</option>
+          </select>
+          <button class="btn btn-ghost btn-sm" id="btnExport" type="button">导出 CSV</button>
+          <button class="btn btn-ghost btn-sm" id="btnReload" type="button">刷新</button>
+        </div>
+      </div>
+
+      <div class="batch-bar" id="batchBar" hidden>
+        <label class="batch-all">
+          <input type="checkbox" id="checkAll">
+          <span id="batchCount">已选 0</span>
+        </label>
+        <button class="btn btn-ghost btn-sm" id="bEnable" type="button">启用</button>
+        <button class="btn btn-ghost btn-sm" id="bDisable" type="button">禁用</button>
+        <button class="btn btn-ghost btn-sm" id="bExtend" type="button">+30 天</button>
+        <button class="btn btn-ghost btn-sm" id="bCopy" type="button">复制</button>
+        <button class="btn btn-ghost btn-sm" id="bDelete" type="button">删除</button>
+        <button class="btn btn-ghost btn-sm" id="bClear" type="button">取消</button>
+      </div>
+
+      <div id="keyList" class="key-list"></div>
+      <div class="pager">
+        <button class="btn btn-ghost btn-sm" id="btnPrev" type="button">上一页</button>
+        <span id="pageInfo">—</span>
+        <button class="btn btn-ghost btn-sm" id="btnNext" type="button">下一页</button>
+      </div>
+    </div>
+
+    <div class="card">
+      <div class="card-head">
+        <h3>验证日志</h3>
+        <div class="card-tools">
+          <select id="logAction" class="select" title="类型">
+            <option value="">全部</option>
+            <option value="verify">验证通过</option>
+            <option value="verify_fail">验证失败</option>
+            <option value="query_fail">查询失败</option>
+            <option value="login_fail">登录失败</option>
+          </select>
+          <button class="btn btn-ghost btn-sm" id="btnLogs" type="button">刷新</button>
+        </div>
+      </div>
+      <div id="logList" class="log-list"></div>
+    </div>
+
+    <div class="card">
+      <h3>修改密码</h3>
+      <div class="field">
+        <label for="pwCurrent">当前密码</label>
+        <input id="pwCurrent" type="password" autocomplete="current-password">
+      </div>
+      <div class="field">
+        <label for="pwNext">新密码（至少 8 位）</label>
+        <input id="pwNext" type="password" autocomplete="new-password">
+      </div>
+      <button class="btn btn-ghost" id="btnPassword" type="button">修改</button>
+    </div>
+
+  </section>
+
+</main>
+
+<div class="modal" id="devicesModal" hidden>
+  <div class="modal-box">
+    <button class="modal-close" id="devClose" type="button" aria-label="关闭">×</button>
+    <h3>绑定设备</h3>
+    <p class="sub" id="devKey">—</p>
+    <div id="devList"></div>
+  </div>
+</div>
+
+<div class="modal" id="editModal" hidden>
+  <div class="modal-box">
+    <button class="modal-close" id="editClose" type="button" aria-label="关闭">×</button>
+    <h3 id="editTitle">编辑卡密</h3>
+    <p class="sub" id="editKey">—</p>
+    <div class="field">
+      <label for="editType">类型</label>
+      <input id="editType" type="text" maxlength="20" placeholder="月卡 / 季卡 / 年卡">
+    </div>
+    <div class="field">
+      <label for="editNote">备注</label>
+      <input id="editNote" type="text" maxlength="100">
+    </div>
+    <div class="field">
+      <label for="editDevices">可绑定设备</label>
+      <input id="editDevices" type="number" min="1" max="20">
+    </div>
+    <button class="btn btn-primary" id="editSave" type="button">保存</button>
+  </div>
+</div>
+
+<div class="toast" id="toast" role="status" aria-live="polite"></div>
+<script src="/app.js" defer></script>
+<script src="/admin.js" defer></script>
+</body>
+</html>

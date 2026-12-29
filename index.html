@@ -1,0 +1,91 @@
+<!doctype html>
+<html lang="zh-CN">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<title>网络验证</title>
+<meta name="theme-color" content="#ffffff">
+<meta name="robots" content="noindex">
+<link rel="icon" href="/favicon.svg" type="image/svg+xml">
+<link rel="stylesheet" href="/style.css">
+</head>
+<body data-page="home">
+
+<header class="nav">
+  <a class="brand" href="/">
+    <span class="brand-mark">验</span>
+    网络验证
+  </a>
+  <nav class="nav-links">
+    <a href="/admin.html">管理</a>
+  </nav>
+</header>
+
+<main class="wrap">
+
+  <section class="hero">
+    <p class="eyebrow">License Verification</p>
+    <h1>卡密验证</h1>
+    <p class="lead">输入你的卡密，查看状态和到期时间。</p>
+
+    <form class="verify-box" id="verifyForm" autocomplete="off">
+      <input
+        id="keyInput"
+        class="key-input"
+        type="text"
+        inputmode="text"
+        autocomplete="off"
+        spellcheck="false"
+        maxlength="24"
+        placeholder="XXXX-XXXX-XXXX-XXXX"
+      >
+      <button class="btn btn-primary" id="verifyBtn" type="submit">验证</button>
+    </form>
+
+    <div class="result" id="result" hidden></div>
+  </section>
+
+  <section class="info">
+    <div class="info-card">
+      <h3>状态说明</h3>
+      <ul>
+        <li><b>有效</b> — 可以使用，显示剩余天数</li>
+        <li><b>未激活</b> — 首次使用才开始计时，验证一次即激活</li>
+        <li><b>已过期</b> — 到期时间已过，需要续期</li>
+        <li><b>已禁用</b> — 卡密被管理员停用</li>
+        <li><b>设备已满</b> — 绑定设备数达到上限</li>
+      </ul>
+    </div>
+
+    <div class="info-card">
+      <h3>接口调用</h3>
+      <p class="mono">POST /api/verify</p>
+      <pre class="code">{
+  "key": "XXXX-XXXX-XXXX-XXXX",
+  "device": "设备唯一标识"
+}</pre>
+      <p class="mono">返回</p>
+      <pre class="code">{
+  "ok": true,
+  "code": "valid",
+  "expire": "2027-01-28T00:00:00.000Z",
+  "days_left": 30,
+  "devices": 1,
+  "max_devices": 2,
+  "ts": 1767225600,
+  "signature": "hmac-sha256 十六进制"
+}</pre>
+      <p class="hint">运行中可定时调用 <b>POST /api/heartbeat</b> 保持在线状态。同一 IP 每分钟最多 40 次验证请求。</p>
+    </div>
+  </section>
+
+</main>
+
+<footer class="foot">
+  <p>仅用于本人软件的授权验证</p>
+</footer>
+
+<div class="toast" id="toast" role="status" aria-live="polite"></div>
+<script src="/app.js" defer></script>
+</body>
+</html>
